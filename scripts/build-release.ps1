@@ -18,7 +18,7 @@ Push-Location $root
 try {
     $commit = (& git rev-parse --short=12 HEAD).Trim()
     if ($LASTEXITCODE -ne 0) { throw "无法读取 git commit" }
-    $dirty = (& git status --porcelain).Trim()
+    $dirty = (& git status --porcelain | Out-String).Trim()
     if ($dirty) {
         Write-Warning "工作区有未提交改动：产物对应的 commit 不完整，请先提交"
     }

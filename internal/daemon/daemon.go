@@ -27,7 +27,7 @@ import (
 )
 
 // Version daemon 版本（与 CLI/package.json 统一）。
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // GatewayStatus 网关运行态（Port nil = 未运行）。
 type GatewayStatus struct {
