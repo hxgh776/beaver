@@ -61,8 +61,19 @@ jobs:
         shell: bash
         run: |
           NAME="beaver-v${VERSION}-${{ matrix.target }}${{ matrix.ext }}"
-          go build -ldflags "-s -w -X github.com/hxgh776/beaver/internal/version.value=${VERSION}" -o "$NAME" ./cmd/beaver
+          # Windows 产物用 GUI 子系统（VENU-46）：控制台子系统会在代码执行前由系统创建
+          # console 窗口，双击必残留黑框。命令行子命令由程序启动时
+          # AttachConsole(ATTACH_PARENT_PROCESS) 回到调用方终端。
+          SUBSYSTEM=""
+          if [ "${{ runner.os }}" = "Windows" ]; then SUBSYSTEM="-H windowsgui"; fi
+          go build -ldflags "-s -w ${SUBSYSTEM} -X github.com/hxgh776/beaver/internal/version.value=${VERSION}" -o "$NAME" ./cmd/beaver
           echo "NAME=$NAME" >> "$GITHUB_ENV"
+      # 交付门槛：Windows 产物 PE Subsystem 必须是 2（WINDOWS_GUI）；3 = 控制台子系统
+      - name: 校验 Windows 产物为 GUI 子系统
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          python -c "import struct,sys;b=open(sys.argv[1],'rb').read(4096);e=struct.unpack_from('<I',b,0x3c)[0];s=struct.unpack_from('<H',b,e+24+0x44)[0];print('PE subsystem =',s);sys.exit(0 if s==2 else 3)" "$NAME"
       - name: 打包
         shell: bash
         run: |

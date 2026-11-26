@@ -4,8 +4,8 @@ package main
 // 形态 = 托盘常驻 + 独立应用窗口（Windows 用 WebView2 原生壳，不依赖浏览器进程；
 // WebView2 不可用时回退 Edge/Chrome --app），不再进入终端界面；终端面板仍可用
 // `beaver tui` 显式进入。
-// 双击与终端启动的区别：双击时 Windows 会为本进程新建独占控制台，
-// 这里先把它隐藏，避免黑窗一闪；终端内启动保留输出。
+// 双击与终端启动的区别：GUI 子系统产物没有控制台，终端里启动也不占用终端。
+// console 子系统的开发构建被双击时系统仍会新建控制台，这里兜底隐藏。
 
 import (
 	"fmt"
@@ -75,7 +75,7 @@ func trimSpaceBytes(b []byte) []byte {
 }
 
 func cmdDesktop() error {
-	// 双击新建的独占控制台：隐藏，避免终端界面抢在窗口前出现。
+	// console 子系统开发构建被双击时系统新建的控制台：隐藏。
 	if ownsConsole() {
 		hideConsoleWindow()
 	}
@@ -93,7 +93,9 @@ func cmdDesktop() error {
 	return cmdTrayShell(true)
 }
 
+// desktopFailure 桌面入口没有控制台：消息框告知用户，同时留一条 panel.log（桌面路径唯一的失败线索）。
 func desktopFailure(err error) {
 	fmt.Fprintln(os.Stderr, "✗", err.Error())
+	appendDesktopLog(store.NewStore(homeOverride).HomeDir, "桌面入口启动失败: %v", err)
 	desktopNotify("Beaver 启动失败", err.Error())
 }
