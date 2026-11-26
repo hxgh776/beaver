@@ -11,10 +11,12 @@
 #     且 commit 在当前分支上
 #   5 干净环境（独立 --home / --agent-home）首启与二次启动都过
 # 另加：tui 无终端时给出可见错误（消息框 + 日志）；daemon / __panel 不持有控制台。
+#   判据 3 的补充：失败原因（stderr）同样打印到终端；批处理与 cmd /c 拿得到退出码；TUI 在终端里
+#   响应按键并干净退出（Ctrl+Q → 确认 → 退出码 0）；PowerShell 终端；Windows Terminal 的托管方式（ConPTY）。
 #
 # 「双击」= explorer.exe 打开 .lnk：与手点一样由资源管理器 ShellExecute，父进程是
 # explorer.exe（GUI、无控制台）。explorer.exe 不可用时自动回退 WMI，-SkipExplorer 可强制。
-# 「已有终端」= 隐藏的真实控制台 + 模拟敲键 + 读屏幕缓冲（桌面上不闪窗）。
+# 「已有终端」= 隐藏的真实控制台 + 模拟敲键 + 读屏幕缓冲（桌面上不闪窗）；ConPTY = 伪控制台 + 输入 / 输出管道。
 # 全程使用系统临时目录 + 独立端口，不碰 ~/.beaver、真实 agent 配置与 6280。
 
 param(
@@ -155,17 +157,34 @@ public static class BeaverVerifyNative {
     } finally { CloseHandle(conout); }
   }
 
-  // TypeAndWait 敲入一行并回车，轮询屏幕直到匹配 expect 或超时。
-  public static string TypeAndWait(string text, string expect, int timeoutMs, int tailRows, out bool matched) {
-    Type(text + (char)13);
+  // CtrlKey 模拟 Ctrl+<字母>，字段与真实键盘上报一致：VK + 扫描码 + 控制字符 + LEFT_CTRL_PRESSED。
+  public static void CtrlKey(char letter) {
+    ushort vk = (ushort)char.ToUpper(letter);
+    INPUT_RECORD[] recs = new INPUT_RECORD[2];
+    for (int i = 0; i < 2; i++) {
+      INPUT_RECORD r = new INPUT_RECORD();
+      r.EventType = 0x0001;
+      r.KeyEvent.bKeyDown = (i == 0) ? 1 : 0;
+      r.KeyEvent.wRepeatCount = 1;
+      r.KeyEvent.wVirtualKeyCode = vk;
+      r.KeyEvent.wVirtualScanCode = (ushort)MapVirtualKeyW(vk, 0);
+      r.KeyEvent.UnicodeChar = (char)(char.ToUpper(letter) - '@');
+      r.KeyEvent.dwControlKeyState = 0x0008;
+      recs[i] = r;
+    }
+    uint written;
+    Check(WriteConsoleInputW(conin, recs, 2, out written));
+  }
+
+  // WaitScreen 轮询屏幕直到匹配（wantMatch=false：直到不再匹配）或超时。
+  public static string WaitScreen(string expect, bool wantMatch, int timeoutMs, int tailRows, out bool ok) {
     Regex re = new Regex(expect, RegexOptions.Multiline);
     DateTime until = DateTime.Now.AddMilliseconds(timeoutMs);
-    string screen = "";
     while (true) {
-      System.Threading.Thread.Sleep(150);
-      screen = Screen(tailRows);
-      matched = expect == "" || re.IsMatch(screen);
-      if (matched || DateTime.Now > until) return screen;
+      System.Threading.Thread.Sleep(150); // 敲键要先被控制台 / shell 处理，屏幕才有变化
+      string screen = Screen(tailRows);
+      ok = re.IsMatch(screen) == wantMatch;
+      if (ok || DateTime.Now > until) return screen;
     }
   }
 
@@ -243,6 +262,98 @@ public static class BeaverVerifyNative {
     FreeConsole();
     return r;
   }
+
+  // —— ConPTY：Windows Terminal 的托管方式。cmd 挂在伪控制台上，输入 / 输出走管道 ——
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct SECURITY_ATTRIBUTES { public int nLength; public IntPtr lpSecurityDescriptor; public int bInheritHandle; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct STARTUPINFOEX { public STARTUPINFO StartupInfo; public IntPtr lpAttributeList; }
+
+  [DllImport("kernel32.dll", SetLastError = true)] static extern int CreatePseudoConsole(COORD size, IntPtr hInput, IntPtr hOutput, uint dwFlags, out IntPtr phPC);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern void ClosePseudoConsole(IntPtr hPC);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool InitializeProcThreadAttributeList(IntPtr lpAttributeList, int dwAttributeCount, int dwFlags, ref IntPtr lpSize);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool UpdateProcThreadAttribute(IntPtr lpAttributeList, uint dwFlags, IntPtr attribute, IntPtr lpValue, IntPtr cbSize, IntPtr lpPreviousValue, IntPtr lpReturnSize);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern void DeleteProcThreadAttributeList(IntPtr lpAttributeList);
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateProcessW")]
+  static extern bool CreateProcessWEx(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string cwd, ref STARTUPINFOEX si, out PROCESS_INFORMATION pi);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool CreatePipe(out IntPtr hReadPipe, out IntPtr hWritePipe, ref SECURITY_ATTRIBUTES lpPipeAttributes, int nSize);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteFile(IntPtr h, byte[] buf, uint n, out uint written, IntPtr overlapped);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadFile(IntPtr h, byte[] buf, uint n, out uint read, IntPtr overlapped);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr h, uint code);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr GetStdHandle(int nStdHandle);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetStdHandle(int nStdHandle, IntPtr hHandle);
+
+  static IntPtr ptyPC = IntPtr.Zero, ptyIn = IntPtr.Zero, ptyOut = IntPtr.Zero;
+  static PROCESS_INFORMATION ptyPi;
+  static StringBuilder ptyBuf = new StringBuilder();
+
+  // PtyReader 后台线程：把伪控制台的输出（UTF-8 + VT 序列）持续收进 ptyBuf。
+  static void PtyReader() {
+    Decoder dec = Encoding.UTF8.GetDecoder();
+    byte[] raw = new byte[8192];
+    char[] chars = new char[8192];
+    while (true) {
+      uint n;
+      if (!ReadFile(ptyOut, raw, (uint)raw.Length, out n, IntPtr.Zero) || n == 0) break;
+      int c = dec.GetCharCount(raw, 0, (int)n);
+      dec.GetChars(raw, 0, (int)n, chars, 0);
+      lock (ptyBuf) { ptyBuf.Append(chars, 0, c); }
+    }
+  }
+
+  // PtyStart 在伪控制台里启动 cmd。失败抛异常，由调用方降级为跳过（老系统没有 ConPTY 不是产物的问题）。
+  public static void PtyStart(string cmd, int cols, int rows) {
+    SECURITY_ATTRIBUTES sa = new SECURITY_ATTRIBUTES();
+    sa.nLength = Marshal.SizeOf(sa); sa.bInheritHandle = 0;
+    IntPtr inRead, inWrite, outRead, outWrite;
+    Check(CreatePipe(out outRead, out outWrite, ref sa, 0));
+    Check(CreatePipe(out inRead, out inWrite, ref sa, 0));
+    int hr = CreatePseudoConsole(new COORD((short)cols, (short)rows), inRead, outWrite, 0, out ptyPC);
+    if (hr != 0) throw new Exception("CreatePseudoConsole hr=0x" + hr.ToString("X"));
+    CloseHandle(inRead); CloseHandle(outWrite);
+    ptyIn = inWrite; ptyOut = outRead;
+    // 属性表把伪控制台交给子进程（PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE）
+    IntPtr size = IntPtr.Zero;
+    InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+    IntPtr list = Marshal.AllocHGlobal(size);
+    Check(InitializeProcThreadAttributeList(list, 1, 0, ref size));
+    Check(UpdateProcThreadAttribute(list, 0, (IntPtr)0x00020016, ptyPC, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero));
+    STARTUPINFOEX si = new STARTUPINFOEX();
+    si.StartupInfo.cb = Marshal.SizeOf(si);
+    si.lpAttributeList = list;
+    // 不带 STARTF_USESTDHANDLES 时子进程沿用本进程的标准句柄：本脚本若是在输出被重定向的环境里跑
+    // （管道 / CI），cmd 会抱着那对管道而不是伪控制台，敲进去的键永远没有回显。CreateProcess 期间
+    // 先把本进程标准句柄置空，让系统改发伪控制台的句柄，建完立刻恢复。
+    IntPtr savedIn = GetStdHandle(-10), savedOut = GetStdHandle(-11), savedErr = GetStdHandle(-12);
+    SetStdHandle(-10, IntPtr.Zero); SetStdHandle(-11, IntPtr.Zero); SetStdHandle(-12, IntPtr.Zero);
+    bool ok = CreateProcessWEx(null, new StringBuilder(cmd), IntPtr.Zero, IntPtr.Zero, false, 0x00080000, IntPtr.Zero, null, ref si, out ptyPi);
+    int err = Marshal.GetLastWin32Error();
+    SetStdHandle(-10, savedIn); SetStdHandle(-11, savedOut); SetStdHandle(-12, savedErr);
+    DeleteProcThreadAttributeList(list);
+    Marshal.FreeHGlobal(list);
+    if (!ok) throw new Win32Exception(err);
+    System.Threading.Thread reader = new System.Threading.Thread(PtyReader);
+    reader.IsBackground = true;
+    reader.Start();
+  }
+
+  public static void PtySend(string text) {
+    byte[] b = Encoding.UTF8.GetBytes(text);
+    uint written;
+    Check(WriteFile(ptyIn, b, (uint)b.Length, out written, IntPtr.Zero));
+  }
+
+  public static string PtyOutput() { lock (ptyBuf) return ptyBuf.ToString(); }
+
+  public static void PtyStop() {
+    if (ptyPi.hProcess != IntPtr.Zero) {
+      TerminateProcess(ptyPi.hProcess, 1);
+      CloseHandle(ptyPi.hProcess); CloseHandle(ptyPi.hThread);
+      ptyPi = new PROCESS_INFORMATION();
+    }
+    if (ptyPC != IntPtr.Zero) { ClosePseudoConsole(ptyPC); ptyPC = IntPtr.Zero; }
+  }
 }
 '@
 Add-Type -TypeDefinition $native -Language CSharp
@@ -256,10 +367,17 @@ function Write-Json($Path, $Obj) {
 if ($HelperMode) {
     $spec = Get-Content $SpecFile -Raw -Encoding UTF8 | ConvertFrom-Json
     switch ($HelperMode) {
+        # Type：先按可选的 Ctrl+<字母>（Ctrl），再敲 CommandLine 并回车（NoEnter 时只敲不回车），
+        # 然后等屏幕匹配 Expect（Gone 时等它消失）或超时。
         'Type' {
             $matched = $false
             [BeaverVerifyNative]::Attach([uint32]$spec.OwnerPid)
-            $screen = [BeaverVerifyNative]::TypeAndWait([string]$spec.CommandLine, [string]$spec.Expect, [int]$spec.TimeoutSec * 1000, 120, [ref]$matched)
+            if ($spec.Ctrl) { [BeaverVerifyNative]::CtrlKey([string]$spec.Ctrl) }
+            $line = [string]$spec.CommandLine
+            if (-not $spec.NoEnter) { $line += [char]13 }
+            if ($line.Length -gt 0) { [BeaverVerifyNative]::Type($line) }
+            $want = -not [bool]$spec.Gone
+            $screen = [BeaverVerifyNative]::WaitScreen([string]$spec.Expect, $want, [int]$spec.TimeoutSec * 1000, 120, [ref]$matched)
             Write-Json $spec.OutFile @{ matched = $matched; screen = $screen }
         }
         'HasConsole' {
@@ -282,6 +400,7 @@ $procName = Split-Path -Leaf $Exe
 $Port2 = $Port + 1
 $Port3 = $Port + 2
 $Port4 = $Port + 3
+$Port5 = $Port + 4   # 失败判据用：只写进隔离配置，全程没人监听
 $psExe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 
 $base = Join-Path $env:TEMP ("beaver-gui-verify-" + (Get-Date -Format "yyyyMMddHHmmss"))
@@ -293,11 +412,19 @@ $home3 = Join-Path $base "home3"
 $agents3 = Join-Path $base "agents3"
 $home4 = Join-Path $base "home4"
 $agents4 = Join-Path $base "agents4"
-New-Item -ItemType Directory -Force -Path $homeDir, $agents, $home2, $agents2, $home3, $agents3, $home4, $agents4 | Out-Null
+$homeX = Join-Path $base "homeX"
+New-Item -ItemType Directory -Force -Path $homeDir, $agents, $home2, $agents2, $home3, $agents3, $home4, $agents4, $homeX | Out-Null
+# 失败判据用的隔离配置：CLI 的 api() 只认配置里的端口、不认 --port，默认配置会指向 6280（用户真实 daemon）。
+# 这里把端口写成没人监听的 $Port5，`status` 必然失败且绝不碰 6280。
+$isolatedToken = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N").Substring(0, 16)
+$isolatedConfig = '{"version":1,"servers":[],"bindings":[],"groups":[],"skills":[],"skillTargets":[],"syncState":{},"settings":{"port":' + $Port5 + ',"token":"' + $isolatedToken + '","logLevel":"info","authRequired":false}}'
+[System.IO.File]::WriteAllText((Join-Path $homeX "config.json"), $isolatedConfig, (New-Object System.Text.UTF8Encoding $false))
+$failText = 'daemon \u672A\u8FD0\u884C'   # 「daemon 未运行」：status 在 daemon 不在时的失败原因（写 stderr）
 
 $failures = New-Object 'System.Collections.Generic.List[string]'
 $consoleOwner = 0
 $consoleOwner2 = 0
+$psOwner = 0
 function Pass($m) { Write-Host "PASS  $m" -ForegroundColor Green }
 function Fail($m) { Write-Host "FAIL  $m" -ForegroundColor Red; $failures.Add([string]$m) }
 function Note($m) { Write-Host "      $m" }
@@ -340,6 +467,26 @@ function Invoke-Helper([string]$Mode, [hashtable]$Spec) {
     if ($p.ExitCode -ne 0) { throw "Helper $Mode 失败（exit $($p.ExitCode)）：$(Get-Content ($specPath + '.err') -Raw -ErrorAction SilentlyContinue)" }
     if (-not (Test-Path $Spec.OutFile)) { throw "Helper $Mode 没有产出结果" }
     return Get-Content $Spec.OutFile -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+
+# Send-Pty 往伪控制台敲一行并回车，只在本行之后新到的输出里等 Expect；返回这段输出，超时返回 $null。
+function Send-Pty([string]$Line, [string]$Expect, [int]$TimeoutSec = 15, [switch]$NoEnter) {
+    $from = [BeaverVerifyNative]::PtyOutput().Length
+    if ($NoEnter) { [BeaverVerifyNative]::PtySend($Line) } else { [BeaverVerifyNative]::PtySend($Line + "`r") }
+    Wait-Pty $Expect $from $TimeoutSec
+}
+# Wait-Pty 在 From 之后新到的伪控制台输出里等 Expect；返回这段输出，超时返回 $null。
+function Wait-Pty([string]$Expect, [int]$From, [int]$TimeoutSec) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $text = [BeaverVerifyNative]::PtyOutput()
+        if ($text.Length -gt $From) {
+            $fresh = $text.Substring($From)
+            if ([regex]::IsMatch($fresh, $Expect, [Text.RegularExpressions.RegexOptions]::Multiline)) { return $fresh }
+        }
+        if ($sw.Elapsed.TotalSeconds -ge $TimeoutSec) { return $null }
+        Start-Sleep -Milliseconds 150
+    }
 }
 
 function Start-WmiLaunch([string]$Arguments) {
@@ -468,6 +615,7 @@ try {
     Assert-PortFree $Port2
     Assert-PortFree $Port3
     Assert-PortFree $Port4
+    Assert-PortFree $Port5
 
     # ── 判据 1：PE subsystem == 2 ──
     Write-Host ""
@@ -666,10 +814,24 @@ try {
     if ($r2.matched) { Pass "已有终端里执行 beaver.exe stop：daemon 已停止 (pid N) 打印到该终端" }
     else { Fail "已有终端里没有看到 stop 输出"; Note ($r2.screen.TrimEnd()) }
 
+    # 失败不静默：stdout / stderr 是两次独立的重绑，stderr 也要落到终端。daemon 不在时 status 必然报错。
+    $rf = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; CommandLine = "`"$Exe`" status --home `"$homeX`""; Expect = $failText; TimeoutSec = 15 }
+    if ($rf.matched) { Pass "失败可见：daemon 不在时 beaver.exe status 的失败原因（stderr）打印到该终端" }
+    else { Fail "失败原因没有打印到终端（stderr 丢失）"; Note ($rf.screen.TrimEnd()) }
+
+    # 退出码：交互式 cmd 不等待 GUI 子系统程序，%errorlevel% 不更新；批处理与 cmd /c 会等待，拿得到退出码。
+    $bat = Join-Path $base "exitcodes.bat"
+    $batText = "@echo off`r`n`"$Exe`" version`r`necho EXIT=%errorlevel%`r`n`"$Exe`" status --home `"$homeX`"`r`necho EXIT2=%errorlevel%`r`n"
+    [System.IO.File]::WriteAllText($bat, $batText, (New-Object System.Text.UTF8Encoding $false))
+    $rb = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; CommandLine = "`"$bat`""; Expect = 'EXIT2=\d+'; TimeoutSec = 20 }
+    $batchOk = $rb.matched -and ([string]$rb.screen -match 'EXIT=0') -and ([string]$rb.screen -match 'EXIT2=1') -and ([string]$rb.screen -match $failText)
+    if ($batchOk) { Pass "批处理里调用：等待完成，退出码正确（version → 0，失败的 status → 1），失败原因照样可见" }
+    else { Fail "批处理里的退出码 / 输出不正确"; Note ($rb.screen.TrimEnd()) }
+
     # TUI 在真实终端里渲染（tcell 自己打开 CONIN$/CONOUT$，依赖进程已挂到该控制台）。
     # 已有终端里的正确形态是 cmd /c：交互式 shell 不等待 GUI 子系统程序，直接敲 beaver tui 时
     # TUI 运行期间 shell 还在读同一个控制台（见下面的已知限制）。
-    $r3 = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; CommandLine = "cmd /c `"`"$Exe`" tui --home `"$home3`" --agent-home `"$agents3`" --port $Port3`""; Expect = 'Beaver'; TimeoutSec = 25 }
+    $r3 = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; CommandLine = "cmd /v:on /c `"`"$Exe`" tui --home `"$home3`" --agent-home `"$agents3`" --port $Port3 & echo TUIEXIT=!errorlevel!`""; Expect = 'Beaver'; TimeoutSec = 25 }
     if ($r3.matched) {
         Pass "已有终端里执行 cmd /c beaver.exe tui：TUI 画面渲染在该终端"
         [System.IO.File]::WriteAllText((Join-Path $base "tui-screen.txt"), $r3.screen, (New-Object System.Text.UTF8Encoding $false))
@@ -678,11 +840,81 @@ try {
     $r4 = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; CommandLine = "echo $leak"; Expect = '^' + $leak + '\s*$'; TimeoutSec = 3 }
     if ($r4.matched -or ([string]$r4.screen -match 'More\?')) { Fail "TUI 运行期间 shell 仍在处理输入（抢键盘）" }
     else { Pass "TUI 运行期间 shell 被等待方阻塞：敲入的命令既没执行，也没有任何回显" }
-    foreach ($p in @(ProcsFor $home3)) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch {} }
+    # 像用户一样退出：Ctrl+Q 弹出确认框，回车确认。TUI 必须真的收到按键并自行退出。
+    $rq = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; Ctrl = 'Q'; NoEnter = $true; Expect = '\u9000\u51FA Beaver \u9762\u677F'; TimeoutSec = 6 }
+    if ($rq.matched) { Pass "TUI 响应键盘：Ctrl+Q 弹出「退出 Beaver 面板？」确认框" }
+    else { Fail "TUI 没有响应 Ctrl+Q（没有出现退出确认框）"; Note ($rq.screen.TrimEnd()) }
+    $rg = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; CommandLine = ''; Expect = 'Beaver'; Gone = $true; TimeoutSec = 15 }
+    if ($rg.matched) { Pass "回车确认后 TUI 自行退出（画面消失，切回原屏幕缓冲）" }
+    else { Fail "确认退出后 TUI 仍在运行"; Note ($rg.screen.TrimEnd()) }
     $resume = "resumed-" + (Get-Random)
     $r5 = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; CommandLine = "echo $resume"; Expect = '^' + $resume + '\s*$'; TimeoutSec = 8 }
     if ($r5.matched -and ([string]$r5.screen -notmatch 'More\?')) { Pass "TUI 退出后终端干净恢复" }
     else { Fail "TUI 退出后终端没有干净恢复"; Note ($r5.screen.TrimEnd()) }
+    $tuiLeft = @(ProcsFor $home3)
+    if (([string]$r5.screen -match 'TUIEXIT=0') -and $tuiLeft.Count -eq 0) { Pass "TUI 退出码 0，没有残留进程" }
+    else { Fail "TUI 退出状态不对：TUIEXIT=$([regex]::Match([string]$r5.screen, 'TUIEXIT=(-?\d+)').Groups[1].Value) 残留进程=$($tuiLeft.Count)" }
+    foreach ($p in $tuiLeft) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch {} }
+
+    # ── 判据 3 补充：PowerShell 终端 ──
+    Write-Host ""
+    Write-Host "[3] PowerShell 终端"
+    $psOwner = [BeaverVerifyNative]::StartConsole('"' + $psExe + '" -NoProfile -NoLogo -NoExit -Command "Set-Location C:\; function prompt {''PS> ''}"')
+    Start-Sleep -Milliseconds 2500
+    $rp = Invoke-Helper 'Type' @{ OwnerPid = $psOwner; CommandLine = "& `"$Exe`" version"; Expect = 'beaver \S+ \([0-9a-f]{12}\)'; TimeoutSec = 20 }
+    if ($rp.matched) { Pass "PowerShell 里执行 beaver.exe version：版本行打印到该终端" }
+    else { Fail "PowerShell 终端里没有看到版本行"; Note ($rp.screen.TrimEnd()) }
+    # 直接调用：失败原因经 stderr 落到终端。PowerShell 把原生命令的 stderr 按 2>&1 接管时会用控制台代码页
+    # 重新解码（UTF-8 输出在 GBK 控制台里变乱码），所以失败文本只在直接调用这条路上断言。
+    $rfp = Invoke-Helper 'Type' @{ OwnerPid = $psOwner; CommandLine = "& `"$Exe`" status --home `"$homeX`""; Expect = $failText; TimeoutSec = 15 }
+    if ($rfp.matched) { Pass "PowerShell 里执行失败的 beaver.exe status：失败原因（stderr）打印到该终端" }
+    else { Fail "PowerShell 终端里没有看到失败原因"; Note ($rfp.screen.TrimEnd()) }
+    # PowerShell 直接调用不等待 GUI 子系统程序（$LASTEXITCODE 不更新）；经管道则等待并带回退出码。
+    $rq2 = Invoke-Helper 'Type' @{ OwnerPid = $psOwner; CommandLine = "& `"$Exe`" status --home `"$homeX`" | Out-Null; Write-Output (`"LAST=`" + `$LASTEXITCODE)"; Expect = 'LAST=-?\d+'; TimeoutSec = 20 }
+    if ($rq2.matched -and ([string]$rq2.screen -match 'LAST=1')) {
+        Pass "PowerShell 里经管道调用失败的 status：等待完成，`$LASTEXITCODE = 1"
+    } else { Fail "PowerShell 管道调用没有等到退出码"; Note ($rq2.screen.TrimEnd()) }
+
+    # ── 判据 3 补充：Windows Terminal 的托管方式（ConPTY：cmd 挂在伪控制台上，输入 / 输出走管道）──
+    Write-Host ""
+    Write-Host "[3] Windows Terminal 托管（ConPTY）"
+    $ptyReady = $false
+    try {
+        [BeaverVerifyNative]::PtyStart('cmd.exe /d /q /k "prompt $G"', 120, 40)
+        $ptyReady = $true
+    } catch {
+        # 老系统没有 ConPTY 属于环境限制，不是产物的问题：跳过本节（判据 3 已由上面的控制台覆盖）
+        Note "本机创建不了伪控制台，跳过本节（$($_.Exception.Message)）"
+    }
+    if ($ptyReady) {
+        Start-Sleep -Milliseconds 1200
+        $pt1 = Send-Pty "`"$Exe`" version" 'beaver \S+ \([0-9a-f]{12}\)'
+        if ($pt1) { Pass "ConPTY 里执行 beaver.exe version：版本行出现在终端输出流" }
+        else { Fail "ConPTY 里没有看到版本行" }
+        $pt2 = Send-Pty "cmd /v:on /c `"`"$Exe`" status --home `"$homeX`" & echo CPTEXIT=!errorlevel!`"" 'CPTEXIT=-?\d+' 20
+        if ($pt2 -and $pt2 -match 'CPTEXIT=1' -and $pt2 -match $failText) { Pass "ConPTY 里 cmd /c 调用失败的 status：退出码 1，失败原因可见" }
+        else { Fail "ConPTY 里的退出码 / 失败原因不正确" }
+        $pt3 = Send-Pty "cmd /c `"`"$Exe`" tui --home `"$home3`" --agent-home `"$agents3`" --port $Port3`"" 'Beaver' 30
+        if ($pt3) { Pass "ConPTY 里执行 cmd /c beaver.exe tui：TUI 画面出现在终端输出流" }
+        else { Fail "ConPTY 里的 tui 没有渲染出画面" }
+        if ($pt3) {
+            Start-Sleep -Milliseconds 2000
+            $from = [BeaverVerifyNative]::PtyOutput().Length
+            [BeaverVerifyNative]::PtySend([string][char]17)   # Ctrl+Q
+            $ptq = Wait-Pty '\u9000\u51FA Beaver \u9762\u677F' $from 8
+            if ($ptq) { Pass "ConPTY 里 TUI 响应键盘：Ctrl+Q 弹出退出确认框" }
+            else { Fail "ConPTY 里的 TUI 没有响应 Ctrl+Q" }
+            [BeaverVerifyNative]::PtySend("`r")
+            Start-Sleep -Milliseconds 3000
+            # 敲进去的行不含 PTY-RESUMED-RESUMED：只有 TUI 退出、cmd 执行了这条 for，输出流里才会出现它。
+            # 不锚定行首：伪控制台用光标定位序列排版，输出流里的"行首"不一定是 \n。
+            $pts = Send-Pty 'for %i in (RESUMED) do @echo PTY-RESUMED-%i' 'PTY-RESUMED-RESUMED' 10
+            $ptyLeft = @(ProcsFor $home3)
+            if ($pts -and $ptyLeft.Count -eq 0) { Pass "ConPTY 里回车确认后 TUI 退出，shell 接着处理下一条命令，没有残留进程" }
+            else { Fail "ConPTY 里 TUI 退出后 shell 没有恢复（shell=$([bool]$pts) 残留进程=$($ptyLeft.Count)）" }
+            foreach ($p in $ptyLeft) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch {} }
+        }
+    }
 
     # ── 已知限制留证：交互式终端里直接敲 beaver tui（不经 cmd /c）──
     # GUI 子系统程序的固有行为：交互式 shell 不等待它。TUI 能渲染，但运行期间 shell 仍在读同一个
@@ -712,10 +944,12 @@ try {
     Note (($_ | Format-List * -Force | Out-String).Trim())
 } finally {
     KillScoped
-    foreach ($ownerPid in @($consoleOwner, $consoleOwner2)) {
+    try { [BeaverVerifyNative]::PtyStop() } catch {}
+    # 只结束本脚本自己开的终端宿主（按 pid 核对镜像名），其余 cmd / powershell 一概不碰
+    foreach ($ownerPid in @($consoleOwner, $consoleOwner2, $psOwner)) {
         if ($ownerPid -gt 0) {
             $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$ownerPid" -ErrorAction SilentlyContinue
-            if ($owner -and $owner.Name -eq 'cmd.exe') { & taskkill /PID $ownerPid /T /F 2>&1 | Out-Null }
+            if ($owner -and $owner.Name -in @('cmd.exe', 'powershell.exe')) { & taskkill /PID $ownerPid /T /F 2>&1 | Out-Null }
         }
     }
     Note "artifacts: $base"
