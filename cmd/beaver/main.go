@@ -53,6 +53,19 @@ func run(argv []string) int {
 	var err error
 	holdOnFailure := false
 	switch args[0] {
+	case "daemon", "__panel", "tray":
+		// 脱离终端的常驻进程不挂控制台：`beaver start` / `open` 从终端拉起它们时若挂上
+		// 调用方终端，会占住终端，关终端还会连带杀掉 daemon。
+	default:
+		// GUI 子系统进程不自动挂到调用方终端：要打印结果的子命令启动时显式挂载
+		// （见 console_windows.go）。无父控制台时原样返回，输出走管道 / 文件或丢弃。
+		console := attachParentConsole()
+		if args[0] == "tui" && !console && os.Getenv("BEAVER_TUI_SNAPSHOT") == "" {
+			// 交互 TUI 要有终端可画；快照模式无头渲染，不依赖控制台。
+			return tuiNoConsole()
+		}
+	}
+	switch args[0] {
 	case "tui":
 		err = cmdTui()
 		holdOnFailure = true
@@ -88,6 +101,7 @@ func run(argv []string) int {
 		fmt.Println("beaver", version.String())
 	default:
 		usage()
+		logFailure(args[0], fmt.Errorf("不是已知子命令"))
 		return 2
 	}
 	if err != nil {
@@ -95,9 +109,20 @@ func run(argv []string) int {
 		if holdOnFailure {
 			holdTuiFailureWindow()
 		}
+		logFailure(args[0], err)
 		return 1
 	}
 	return 0
+}
+
+// logFailure stderr 没有接收方（空句柄或 NUL）时把失败原因落进 <home>/logs/panel.log。
+// GUI 子系统进程没有控制台时只往 stderr 打等于静默失败；这份日志是双击 / 计划任务 /
+// 被其他程序拉起这些路径唯一的失败线索。
+func logFailure(command string, err error) {
+	if stderrHasSink() {
+		return
+	}
+	appendDesktopLog(store.NewStore(homeOverride).HomeDir, "beaver %s 失败: %v", command, err)
 }
 
 func usage() {
@@ -106,7 +131,7 @@ func usage() {
 用法: beaver [--home <dir>] [--agent-home <dir>] [--port <n>] <command>
 
   （无参数）         打开桌面面板（托盘常驻 + 独立应用窗口；daemon 未跑则自动拉起）
-  tui                进入终端面板 TUI（无 GUI 环境 / 远程终端时使用）
+  tui                进入终端面板 TUI（无 GUI 环境 / 远程终端时使用；已有终端里用 cmd /c beaver tui）
   start              启动 daemon（分离式后台进程）
   stop               停止 daemon
   status             查看 daemon 状态

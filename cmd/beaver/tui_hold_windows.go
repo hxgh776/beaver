@@ -19,7 +19,9 @@ var (
 
 const swHide = 0
 
-// hideConsoleWindow 隐藏本进程的控制台窗口（双击启动时避免黑窗遮挡面板）。
+// hideConsoleWindow 隐藏本进程的控制台窗口。release 产物是 GUI 子系统、系统不会为它
+// 创建控制台（见 console_windows.go）；这里只兜底 console 子系统的开发构建
+// （`go build` 不带 -H windowsgui）被双击的情形——事后隐藏有竞态，不能替代 GUI 子系统。
 func hideConsoleWindow() {
 	hwnd, _, _ := procGetConsoleWindow.Call()
 	if hwnd == 0 {
@@ -49,13 +51,19 @@ func consoleAttached() bool {
 	return true
 }
 
-// ownsConsole 报告当前控制台是否只挂着本进程。
-// 资源管理器双击 exe 时 Windows 会新建一个控制台：进程一退出窗口立刻消失，
-// 启动错误根本来不及看。已有终端里启动（shell 与本进程共用控制台）时返回 false。
-func ownsConsole() bool {
+// consoleProcessCount 挂在当前控制台上的进程数；0 = 本进程没有控制台
+// （GUI 子系统进程的常态，见 console_windows.go）。
+func consoleProcessCount() int {
 	var pid uint32
 	n, _, _ := procGetConsoleProcessList.Call(uintptr(unsafe.Pointer(&pid)), 1)
-	return n == 1
+	return int(n)
+}
+
+// ownsConsole 报告当前控制台是否只挂着本进程。
+// console 子系统构建被双击时 Windows 会新建一个控制台：进程一退出窗口立刻消失，
+// 启动错误根本来不及看。已有终端里启动（shell 与本进程共用控制台）时返回 false。
+func ownsConsole() bool {
+	return consoleProcessCount() == 1
 }
 
 // holdTuiFailureWindow 只在"双击启动"失败时留住窗口，等用户看清错误再关闭；

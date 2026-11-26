@@ -62,11 +62,13 @@ Codex 这类只支持 stdio 的 agent 也没问题——内置 **stdio 反向桥
 
 ```bash
 beaver            # 双击/直接运行 = 打开桌面面板窗口（托盘常驻；daemon 未跑则自动拉起）
-beaver tui        # 终端面板 TUI（无图形环境时使用，daemon 未跑则自动拉起）
+beaver tui        # 终端面板 TUI（无图形环境时使用，daemon 未跑则自动拉起；已有终端里用 cmd /c beaver tui）
 beaver start      # daemon 后台常驻（REST API + MCP 网关）
 beaver tray       # 只起托盘（不自动开窗口）：网关开关 / 立即同步 / 自启开关 / 退出
 beaver open       # 打开桌面面板窗口（确保 daemon 在跑再开窗）
 ```
+
+> **Windows 终端里跑 TUI**：Windows 产物是 GUI 子系统——双击不再弹 cmd 黑框，代价是交互式 cmd / PowerShell 不会等待它退出。直接敲 `beaver tui` 时 TUI 与 shell 会同时读键盘，请改用 `cmd /c beaver tui`（调用方本来就会等待的场合，如脚本，不受影响）。
 
 > **桌面形态**：`beaver`（无参数）与 `beaver open` 都会确保 daemon 在跑，然后打开**原生 WebView2 窗口**（窗口由 beaver.exe 自建，独立进程承载，不依赖 Edge/Chrome 浏览器进程）；WebView2 Runtime 缺失或非 Windows 平台回退 Edge/Chrome `--app` → 默认浏览器。关闭窗口 ≠ 退出，托盘里可再次打开面板或彻底退出。
 
