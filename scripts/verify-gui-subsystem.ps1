@@ -155,6 +155,7 @@ public static class BeaverVerifyNative {
     } finally { CloseHandle(conout); }
   }
 
+  // TypeAndWait 敲入一行并回车，轮询屏幕直到匹配 expect 或超时。
   public static string TypeAndWait(string text, string expect, int timeoutMs, int tailRows, out bool matched) {
     Type(text + (char)13);
     Regex re = new Regex(expect, RegexOptions.Multiline);
@@ -666,7 +667,8 @@ try {
     else { Fail "已有终端里没有看到 stop 输出"; Note ($r2.screen.TrimEnd()) }
 
     # TUI 在真实终端里渲染（tcell 自己打开 CONIN$/CONOUT$，依赖进程已挂到该控制台）。
-    # 形态必须是 cmd /c：交互式 cmd 不等待 GUI 子系统程序，直接敲 beaver tui 会让 TUI 与 shell 同时读键盘。
+    # 已有终端里的正确形态是 cmd /c：交互式 shell 不等待 GUI 子系统程序，直接敲 beaver tui 时
+    # TUI 运行期间 shell 还在读同一个控制台（见下面的已知限制）。
     $r3 = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; CommandLine = "cmd /c `"`"$Exe`" tui --home `"$home3`" --agent-home `"$agents3`" --port $Port3`""; Expect = 'Beaver'; TimeoutSec = 25 }
     if ($r3.matched) {
         Pass "已有终端里执行 cmd /c beaver.exe tui：TUI 画面渲染在该终端"
@@ -674,25 +676,29 @@ try {
     } else { Fail "已有终端里的 tui 没有渲染出画面"; Note ($r3.screen.TrimEnd()) }
     $leak = "leaked-" + (Get-Random)
     $r4 = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; CommandLine = "echo $leak"; Expect = '^' + $leak + '\s*$'; TimeoutSec = 3 }
-    if ($r4.matched) { Fail "TUI 运行期间终端仍在执行命令：TUI 与 shell 抢键盘" }
-    else { Pass "TUI 运行期间终端被等待方阻塞，不抢键盘" }
+    if ($r4.matched -or ([string]$r4.screen -match 'More\?')) { Fail "TUI 运行期间 shell 仍在处理输入（抢键盘）" }
+    else { Pass "TUI 运行期间 shell 被等待方阻塞：敲入的命令既没执行，也没有任何回显" }
     foreach ($p in @(ProcsFor $home3)) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch {} }
     $resume = "resumed-" + (Get-Random)
     $r5 = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner; CommandLine = "echo $resume"; Expect = '^' + $resume + '\s*$'; TimeoutSec = 8 }
-    if ($r5.matched) { Pass "TUI 退出后终端恢复可用" } else { Fail "TUI 退出后终端没有恢复"; Note ($r5.screen.TrimEnd()) }
+    if ($r5.matched -and ([string]$r5.screen -notmatch 'More\?')) { Pass "TUI 退出后终端干净恢复" }
+    else { Fail "TUI 退出后终端没有干净恢复"; Note ($r5.screen.TrimEnd()) }
 
     # ── 已知限制留证：交互式终端里直接敲 beaver tui（不经 cmd /c）──
-    # GUI 子系统程序的固有行为：交互式 shell 不等待它，TUI 与 shell 同时读同一个控制台。
+    # GUI 子系统程序的固有行为：交互式 shell 不等待它。TUI 能渲染，但运行期间 shell 仍在读同一个
+    # 控制台，按键被分走。cmd /c（以及任何会等待的调用方）没有这个问题。
     Write-Host ""
     Write-Host "[已知限制] 交互式终端里直接敲 beaver tui"
     $consoleOwner2 = [BeaverVerifyNative]::StartConsole('cmd.exe /d /q /k "prompt $G"')
     Start-Sleep -Milliseconds 800
     $raw = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner2; CommandLine = "`"$Exe`" tui --home `"$home4`" --agent-home `"$agents4`" --port $Port4"; Expect = 'Beaver'; TimeoutSec = 25 }
     if ($raw.matched) {
-        $echo = "raw-" + (Get-Random)
-        $r6 = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner2; CommandLine = "echo $echo"; Expect = '^\s*' + $echo + '\s*$'; TimeoutSec = 3 }
-        $tail = (($r6.screen.TrimEnd() -split "`n") | Select-Object -Last 1)
-        Known "直接敲 beaver tui：TUI 已渲染，但 shell 没有被阻塞——随后敲入的 echo 命令落到 shell 那边（屏幕末行：$($tail.Trim().Substring(0, [Math]::Min(70, $tail.Trim().Length)))）。绕行：cmd /c beaver tui"
+        $r6 = Invoke-Helper 'Type' @{ OwnerPid = $consoleOwner2; CommandLine = "echo typed-during-tui"; Expect = '^typed-during-tui\s*$'; TimeoutSec = 3 }
+        if (([string]$r6.screen -match 'More\?') -or $r6.matched) {
+            Known "直接敲 beaver tui：TUI 已渲染，但运行期间敲入的命令被 shell 分走（cmd 进入 More? 续行状态）——交互式 shell 不等待 GUI 子系统程序。绕行：cmd /c beaver tui"
+        } else {
+            Known "直接敲 beaver tui：TUI 已渲染；本次未捕捉到按键被 shell 分走的痕迹"
+        }
     } else {
         Known "直接敲 beaver tui 的形态未能复现（TUI 未渲染）"
     }
