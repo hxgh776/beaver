@@ -57,6 +57,7 @@ export function SettingsPage() {
   });
 
   // —— 恢复备份 ——
+  const [backupTab, setBackupTab] = useState<'agent' | 'config'>('agent');
   const [agentSel, setAgentSel] = useState('');
   const [fileSel, setFileSel] = useState('');
   const groups = backups.data?.groups ?? [];
@@ -156,20 +157,39 @@ export function SettingsPage() {
       </Card>
 
       <Card
-        title="恢复备份"
+        title="备份与恢复"
         subtitle="同步引擎每次落盘前的滚动备份都在这里；恢复后清同步账本，不会误弹冲突。改坏配置时的后悔药。"
       >
         <ErrorBanner message={restore.error !== null ? String(restore.error) : null} />
-        <div className="grid gap-4 md:grid-cols-2">
-          <div>
-            <div className="mb-2 text-xs font-medium text-slate-500">Agent 配置备份</div>
+        <div className="mb-3 flex items-center gap-1">
+          {(
+            [
+              { key: 'agent', label: 'Agent 配置备份' },
+              { key: 'config', label: '管理配置自身' },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              data-testid={`backup-tab-${t.key}`}
+              onClick={() => setBackupTab(t.key)}
+              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                backupTab === t.key ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {backupTab === 'agent' ? (
+          <>
             {groups.length === 0 ? (
-              <p className="text-sm text-slate-400">还没有任何 agent 配置备份（首次同步后生成）。</p>
+              <p className="text-sm text-slate-400">还没有任何 Agent 配置备份（首次同步后生成）。</p>
             ) : (
-              <div className="flex items-center gap-2">
+              <>
                 <select
                   data-testid="backup-agent"
-                  className={selectCls}
+                  className={`${selectCls} mb-3`}
                   value={currentGroup?.agentType ?? ''}
                   onChange={(e) => {
                     setAgentSel(e.target.value);
@@ -178,80 +198,125 @@ export function SettingsPage() {
                 >
                   {groups.map((g) => (
                     <option key={g.agentType} value={g.agentType}>
-                      {g.agentType}（{g.files.length} 份）
+                      {g.displayName ?? g.agentType}（{g.files.length} 份）
                     </option>
                   ))}
                 </select>
-                <select
-                  data-testid="backup-file"
-                  className={selectCls}
-                  value={activeFile}
-                  onChange={(e) => setFileSel(e.target.value)}
-                >
-                  {files.map((f) => (
-                    <option key={f.name} value={f.name}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-                <Btn
-                  kind="primary"
-                  testId="btn-restore"
-                  disabled={restore.isPending || activeFile === ''}
-                  onClick={() =>
-                    restore.mutate({ agentType: currentGroup?.agentType ?? '', name: activeFile })
-                  }
-                >
-                  恢复
-                </Btn>
-              </div>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-left text-xs font-medium text-slate-400">
+                      <th className="w-40 px-2 py-2 font-medium">时间</th>
+                      <th className="px-3 py-2 font-medium">文件</th>
+                      <th className="w-44 px-3 py-2 text-right font-medium">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {files.map((f, k) => (
+                      <tr
+                        key={f.name}
+                        data-testid={`backup-row-${k}`}
+                        className={`border-b border-slate-100 transition-colors last:border-b-0 hover:bg-slate-50/60 ${
+                          f.name === activeFile ? 'bg-brand-50/40' : ''
+                        }`}
+                      >
+                        <td className="px-2 py-2.5 text-slate-600" title={f.modifiedAt}>
+                          {relativeTime(f.modifiedAt)}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-xs text-slate-600">{f.name}</td>
+                        <td className="px-3 py-2.5 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              disabled
+                              title="恢复前预览差异需要后端支持，即将提供"
+                              className="cursor-not-allowed text-xs font-medium text-slate-400"
+                            >
+                              预览差异
+                            </button>
+                            <Btn
+                              small
+                              testId={`btn-restore-${k}`}
+                              disabled={restore.isPending}
+                              onClick={() => restore.mutate({ agentType: currentGroup?.agentType ?? '', name: f.name })}
+                            >
+                              恢复
+                            </Btn>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-2 text-xs text-slate-400">
+                  恢复 = 整份文件回滚，并清掉该 Agent 的同步账本（下次同步不弹冲突）。
+                </p>
+              </>
             )}
-          </div>
-          <div>
-            <div className="mb-2 text-xs font-medium text-slate-500">管理配置自身（config.json，写前滚动 keep=10）</div>
+          </>
+        ) : (
+          <>
             {configBackups.length === 0 ? (
               <p className="text-sm text-slate-400">还没有配置备份（第二次保存后生成）。</p>
             ) : (
-              <div className="flex items-center gap-2">
-                <select
-                  data-testid="backup-config-file"
-                  className={selectCls}
-                  value={activeConfigFile}
-                  onChange={(e) => setConfigFileSel(e.target.value)}
-                >
-                  {configBackups.map((f) => (
-                    <option key={f.name} value={f.name}>
-                      {f.name}
-                    </option>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-left text-xs font-medium text-slate-400">
+                    <th className="w-40 px-2 py-2 font-medium">时间</th>
+                    <th className="px-3 py-2 font-medium">文件</th>
+                    <th className="w-44 px-3 py-2 text-right font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {configBackups.map((f, k) => (
+                    <tr key={f.name} data-testid={`config-backup-row-${k}`} className="border-b border-slate-100 transition-colors last:border-b-0 hover:bg-slate-50/60">
+                      <td className="px-2 py-2.5 text-slate-600" title={f.modifiedAt}>
+                        {relativeTime(f.modifiedAt)}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-xs text-slate-600">{f.name}</td>
+                      <td className="px-3 py-2.5 text-right">
+                        <Btn
+                          small
+                          testId={`btn-rollback-${k}`}
+                          disabled={restoreConfig.isPending || activeConfigFile === ''}
+                          onClick={() => restoreConfig.mutate(f.name)}
+                        >
+                          回滚
+                        </Btn>
+                      </td>
+                    </tr>
                   ))}
-                </select>
-                <Btn
-                  kind="primary"
-                  disabled={restoreConfig.isPending || activeConfigFile === ''}
-                  onClick={() => restoreConfig.mutate(activeConfigFile)}
-                >
-                  回滚
-                </Btn>
-              </div>
+                </tbody>
+              </table>
             )}
-          </div>
-        </div>
+            <p className="mt-2 text-xs text-slate-400">回滚 = 恢复管理配置自身（config.json，写前滚动 keep=10）并重载。</p>
+          </>
+        )}
         {restore.isSuccess && <OkBanner message="恢复完成。" />}
         {restoreConfig.isSuccess && <OkBanner message="配置已回滚。" />}
       </Card>
 
       <Card title="关于" subtitle="Beaver —— Every agent's gear. One dam.">
-        <div className="space-y-2 text-sm text-slate-600">
-          <p>
-            版本 v{status.data?.version} · 运行 {Math.floor((status.data?.uptimeSec ?? 0) / 60)} 分钟 · 数据目录{' '}
-            <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">{status.data?.homeDir}</code>
-          </p>
-          <p className="text-xs leading-relaxed text-slate-400">
-            卸载说明：先在上方关闭开机自启并停止 daemon（<code className="font-mono">beaver stop</code>）→ 删除可执行文件
-            → 删除数据目录（上面路径）。exe 版无卸载器，路径即全部。
-          </p>
-        </div>
+        <p className="text-sm text-slate-600">
+          版本 v{status.data?.version} · 运行 {Math.floor((status.data?.uptimeSec ?? 0) / 60)} 分钟 · 数据目录{' '}
+          <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">{status.data?.homeDir}</code>
+        </p>
+        <p className="mt-2 text-xs leading-relaxed text-slate-400">
+          卸载：关闭开机自启 → beaver stop → 删除可执行文件与数据目录（exe 即全部，无卸载器）。
+        </p>
       </Card>
     </div>
   );
+}
+
+/** 相对时间：ISO → 「10 分钟前 / 昨天 23:41 / 11 月 27 日」一类的简短表述 */
+function relativeTime(iso: string): string {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return iso;
+  const diff = Date.now() - t;
+  if (diff < 60_000) return '刚刚';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
+  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`;
+  const d = new Date(t);
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
 }

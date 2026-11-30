@@ -118,6 +118,10 @@ type InstalledSkill struct {
 	// AdoptedFrom 纳管来源 agent（本机扫描纳管时记录）。用于分发守卫：
 	// 停用/卸载该 agent 的投影时绝不删除用户原件目录（只写 SSOT，不改真实 agent 目录）。
 	AdoptedFrom *string `json:"adoptedFrom,omitempty"`
+	// ClawHubSlug / ClawHubOwner clawhub 来源标识（经 clawhub 安装时记录）。
+	// 更新 = 按同源重新下载最新 zip（clawhub 无版本 API，重装即升级）。
+	ClawHubSlug  *string `json:"clawHubSlug,omitempty"`
+	ClawHubOwner *string `json:"clawHubOwner,omitempty"`
 }
 
 type SkillTarget struct {
@@ -135,6 +139,36 @@ type AgentSyncState struct {
 	AgentType string     `json:"agentType"`
 	KeyStates []KeyState `json:"keyStates"`
 	UpdatedAt string     `json:"updatedAt"`
+}
+
+// CustomGateway 自定义聚合网关：勾选部分 MCP Server 组成一个独立端点，与全量网关 /mcp 并存。
+// 端点地址 http://127.0.0.1:<port>/gw/<slug>/mcp；AgentTypes 是「配置到哪些 Agent」——
+// 同步时为这些 Agent 写入一条指向本端点的 URL（键名 GatewayKeyOf(id)），不写 MCP Server 的完整配置。
+type CustomGateway struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Slug       string   `json:"slug"`
+	ServerIDs  []string `json:"serverIds"`
+	AgentTypes []string `json:"agentTypes"`
+	CreatedAt  string   `json:"createdAt"`
+	UpdatedAt  string   `json:"updatedAt"`
+}
+
+// GatewayKeyOf 自定义网关在 Agent 配置里的键名；同一 Agent 可同时配置多个网关，键名互不冲突。
+func GatewayKeyOf(id string) string { return "beaver-gateway-" + id }
+
+// gwSlugLike 网关 id / slug 的合法性（与 daemon 侧生成规则一致）。
+func gwSlugLike(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 type Settings struct {
@@ -162,13 +196,17 @@ type MulticaSettings struct {
 }
 
 type Config struct {
-	Version      int                       `json:"version"`
-	Servers      []*ServerDef              `json:"servers"`
-	Bindings     []AgentBinding            `json:"bindings"`
-	Groups       []ServerGroup             `json:"groups"`
-	Skills       []InstalledSkill          `json:"skills"`
-	SkillTargets []SkillTarget             `json:"skillTargets"`
-	SyncState    map[string]AgentSyncState `json:"syncState"`
+	Version  int             `json:"version"`
+	Servers  []*ServerDef    `json:"servers"`
+	Bindings []AgentBinding  `json:"bindings"`
+	Groups   []ServerGroup   `json:"groups"`
+	Gateways []CustomGateway `json:"gateways,omitempty"`
+	// FullGatewayAgents 全量网关（/mcp）「配置到哪些 Agent」；同步时为这些 Agent 写入指向 /mcp 的一条 URL。
+	// nil/空 = 没有把全量网关配给任何 Agent（与自定义网关的 AgentTypes 是同一回事，只是全量网关是内置的、不可删除）。
+	FullGatewayAgents []string                  `json:"fullGatewayAgents,omitempty"`
+	Skills            []InstalledSkill          `json:"skills"`
+	SkillTargets      []SkillTarget             `json:"skillTargets"`
+	SyncState         map[string]AgentSyncState `json:"syncState"`
 	// SkillPushState 推送到外部后端技能库（远端型 agent，如 multica）的内容指纹：
 	// agentType → skillID → 推送时的 SSOT 目录哈希。用于投影状态展示（远端内容不可读，
 	// 以"上次推送的本地内容"为基准比对 SSOT 漂移）。
@@ -403,6 +441,19 @@ func DecodeConfig(data []byte) (*Config, error) {
 	ensureSlice(&cfg.Groups)
 	if err := strictJSON(rawOpt(raw, "groups"), &cfg.Groups); err != nil {
 		return nil, fmt.Errorf("config.groups: %w", err)
+	}
+	ensureSlice(&cfg.Gateways)
+	if err := strictJSON(rawOpt(raw, "gateways"), &cfg.Gateways); err != nil {
+		return nil, fmt.Errorf("config.gateways: %w", err)
+	}
+	for _, gw := range cfg.Gateways {
+		if !gwSlugLike(gw.ID) || !gwSlugLike(gw.Slug) {
+			return nil, fmt.Errorf("config.gateways: id/slug 非法: %s / %s", gw.ID, gw.Slug)
+		}
+	}
+	ensureSlice(&cfg.FullGatewayAgents)
+	if err := strictJSON(rawOpt(raw, "fullGatewayAgents"), &cfg.FullGatewayAgents); err != nil {
+		return nil, fmt.Errorf("config.fullGatewayAgents: %w", err)
 	}
 	ensureSlice(&cfg.Skills)
 	if err := strictJSON(rawOpt(raw, "skills"), &cfg.Skills); err != nil {

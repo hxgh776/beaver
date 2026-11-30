@@ -349,13 +349,16 @@ func TestSyncUnbindConvergesRemoval(t *testing.T) {
 	}
 }
 
-func TestSyncGatewayMode(t *testing.T) {
+func TestSyncGatewayEndpoints(t *testing.T) {
 	h := newHarness(t)
 	h.writeAgentFile(t, []string{".codex", "config.toml"}, "# my config\n")
 	h.addStdioServer("notion", "Notion")
+	// 旧的 gatewayMode 标记不再参与同步决策：设了也照样直连写入
 	h.config.Servers[0].GatewayMode = true
 	_ = registry.SetBinding(h.config, "notion", store.AgentClaudeCode)
 	_ = registry.SetBinding(h.config, "notion", store.AgentCodex)
+	// 全量网关配置到这两个 Agent
+	h.config.FullGatewayAgents = []string{store.AgentClaudeCode, store.AgentCodex}
 
 	report, err := syncengine.Sync(h.config, h.engine, syncengine.Input{})
 	if err != nil {
@@ -367,8 +370,8 @@ func TestSyncGatewayMode(t *testing.T) {
 
 	claude := h.readJSON(t, []string{".claude.json"})
 	mcpServers, _ := claude.Object().Get("mcpServers")
-	if _, ok := mcpServers.Object().Get("notion"); ok {
-		t.Fatal("notion 不应直连写入")
+	if _, ok := mcpServers.Object().Get("notion"); !ok {
+		t.Fatal("Agent 分发 = 直连：notion 应写完整配置（与网关并存，不再互斥）")
 	}
 	// D7 默认关闭令牌 → 网关条目不带凭证
 	gw, _ := mcpServers.Object().Get(store.GatewayKey)
@@ -377,9 +380,9 @@ func TestSyncGatewayMode(t *testing.T) {
 	if typ.String() != "http" {
 		t.Fatalf("type 不符: %v", typ.String())
 	}
-	wantURL := fmt.Sprintf("http://127.0.0.1:%d/agents/claude-code/mcp", h.config.Settings.Port)
+	wantURL := fmt.Sprintf("http://127.0.0.1:%d/mcp", h.config.Settings.Port)
 	if url.String() != wantURL {
-		t.Fatalf("url 不符: %v", url.String())
+		t.Fatalf("全量网关 url 不符: %v", url.String())
 	}
 	if _, hasHeaders := gw.Object().Get("headers"); hasHeaders {
 		t.Fatal("默认关闭令牌时不应有 headers")
@@ -392,7 +395,7 @@ func TestSyncGatewayMode(t *testing.T) {
 	if !strings.Contains(string(codexText), "bridge-main.js") {
 		t.Fatal("codex 缺少桥命令")
 	}
-	if !strings.Contains(string(codexText), fmt.Sprintf("http://127.0.0.1:%d/agents/codex/mcp", h.config.Settings.Port)) {
+	if !strings.Contains(string(codexText), fmt.Sprintf("http://127.0.0.1:%d/mcp", h.config.Settings.Port)) {
 		t.Fatal("codex 缺少网关 URL")
 	}
 	if strings.Contains(string(codexText), "--token=") {
@@ -425,6 +428,66 @@ func TestSyncGatewayMode(t *testing.T) {
 	codex2, _ := os.ReadFile(filepath.Join(h.sandbox, ".codex", "config.toml"))
 	if !strings.Contains(string(codex2), "--token="+h.config.Settings.Token) {
 		t.Fatal("codex 桥应带 --token")
+	}
+}
+
+// 自定义网关与全量网关并存：各自一条 http 条目、键名互不冲突；
+// 取消配置后对应条目收敛移除，直连条目不受影响。
+func TestSyncCustomGatewayCoexists(t *testing.T) {
+	h := newHarness(t)
+	h.addStdioServer("fs", "Filesystem")
+	h.addStdioServer("git", "Git")
+	_ = registry.SetBinding(h.config, "fs", store.AgentClaudeCode)
+
+	h.config.FullGatewayAgents = []string{store.AgentClaudeCode}
+	h.config.Gateways = []store.CustomGateway{
+		{ID: "tools", Name: "工具集", Slug: "tools", ServerIDs: []string{"fs", "git"}, AgentTypes: []string{store.AgentClaudeCode}},
+	}
+	if _, err := syncengine.Sync(h.config, h.engine, syncengine.Input{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.Save(h.config); err != nil {
+		t.Fatal(err)
+	}
+	base := fmt.Sprintf("http://127.0.0.1:%d", h.config.Settings.Port)
+	mcp, _ := h.readJSON(t, []string{".claude.json"}).Object().Get("mcpServers")
+	for key, wantURL := range map[string]string{
+		"fs":                        "",
+		store.GatewayKey:            base + "/mcp",
+		store.GatewayKeyOf("tools"): base + "/gw/tools/mcp",
+	} {
+		v, ok := mcp.Object().Get(key)
+		if !ok {
+			t.Fatalf("缺少条目 %s", key)
+		}
+		if wantURL != "" {
+			u, _ := v.Object().Get("url")
+			if u.String() != wantURL {
+				t.Fatalf("%s url 不符: %v", key, u.String())
+			}
+		}
+	}
+	// git 不在分发里，不应直连写入（它只经网关暴露）
+	if _, ok := mcp.Object().Get("git"); ok {
+		t.Fatal("未绑定的 server 不应直连写入")
+	}
+
+	// 自定义网关取消配置该 Agent、全量网关也不再配置 → 两条网关条目都移除，直连条目保留
+	h.config.Gateways = []store.CustomGateway{
+		{ID: "tools", Name: "工具集", Slug: "tools", ServerIDs: []string{"fs", "git"}},
+	}
+	h.config.FullGatewayAgents = nil
+	if _, err := syncengine.Sync(h.config, h.engine, syncengine.Input{}); err != nil {
+		t.Fatal(err)
+	}
+	mcp2, _ := h.readJSON(t, []string{".claude.json"}).Object().Get("mcpServers")
+	for _, key := range []string{store.GatewayKey, store.GatewayKeyOf("tools"), "git"} {
+		if _, ok := mcp2.Object().Get(key); ok {
+			t.Fatalf("%s 应已收敛移除", key)
+		}
+	}
+	if _, ok := mcp2.Object().Get("fs"); !ok {
+		t.Fatal("直连条目不应受网关变更影响")
 	}
 }
 

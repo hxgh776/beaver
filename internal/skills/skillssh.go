@@ -140,14 +140,16 @@ func GithubArchiveURL(owner, name, branch string) (string, error) {
 	return target, nil
 }
 
-// SearchRow skills.sh 搜索结果行。
+// SearchRow 三源（skills.sh / clawhub / GitHub）统一的搜索结果行。
 type SearchRow struct {
 	SkillID  string  `json:"skillId"`
 	Name     string  `json:"name"`
 	Installs float64 `json:"installs"`
-	// Repo GitHub 坐标 owner/repo（已过白名单校验）
+	// Repo GitHub 坐标 owner/repo（已过白名单校验）；clawhub 行为其展示来源路径
 	Repo   string `json:"repo"`
 	Branch string `json:"branch"`
+	// Owner clawhub 专属：下载端点 /api/download?slug=<skillId>&ownerHandle=<owner> 的归属参数
+	Owner string `json:"owner,omitempty"`
 }
 
 // SearchResult skills.sh 搜索结果。

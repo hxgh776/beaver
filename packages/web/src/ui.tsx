@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { ease, spring, transition } from '@animate-ui/react/utils/motion';
 
 // —— 设计系统：所有交互组件覆盖 hover / active / focus / disabled 状态 ——
 
@@ -196,25 +198,32 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastCtx.Provider value={api}>
       {children}
       <div className="pointer-events-none fixed right-4 top-4 z-50 flex w-88 max-w-[calc(100vw-2rem)] flex-col gap-2">
-        {items.map((t) => (
-          <div
-            key={t.id}
-            role="status"
-            className={`pointer-events-auto flex animate-fade-up items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm shadow-pop ${
-              t.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-rose-200 bg-rose-50 text-rose-700'
-            }`}
-          >
-            <Icon name={t.kind === 'ok' ? 'check' : 'alert'} className="mt-0.5 h-4 w-4 shrink-0" />
-            <span className="min-w-0 flex-1 break-all leading-relaxed">{t.text}</span>
-            <button
-              onClick={() => remove(t.id)}
-              className="shrink-0 rounded p-0.5 opacity-40 transition hover:opacity-90"
-              aria-label="关闭"
+        <AnimatePresence initial={false}>
+          {items.map((t) => (
+            <motion.div
+              key={t.id}
+              role="status"
+              layout
+              initial={{ opacity: 0, x: 24, scale: 0.97 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.97, transition: transition.dismiss }}
+              transition={spring.toast}
+              className={`pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 text-sm shadow-pop ${
+                t.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-rose-200 bg-rose-50 text-rose-700'
+              }`}
             >
-              <Icon name="x" className="h-4 w-4" />
-            </button>
-          </div>
-        ))}
+              <Icon name={t.kind === 'ok' ? 'check' : 'alert'} className="mt-0.5 h-4 w-4 shrink-0" />
+              <span className="min-w-0 flex-1 break-all leading-relaxed">{t.text}</span>
+              <button
+                onClick={() => remove(t.id)}
+                className="shrink-0 rounded p-0.5 opacity-40 transition hover:opacity-90"
+                aria-label="关闭"
+              >
+                <Icon name="x" className="h-4 w-4" />
+              </button>
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
     </ToastCtx.Provider>
   );
@@ -307,8 +316,16 @@ export function AddMenu(props: {
       >
         ＋ {props.label}
       </button>
-      {open && (
-        <div className={`absolute left-0 z-30 flex w-64 animate-scale-in flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-pop ${pos}`}>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95, transition: transition.menu }}
+            transition={spring.pop}
+            style={{ transformOrigin: props.direction === 'down' ? 'top left' : 'bottom left' }}
+            className={`absolute left-0 z-30 flex w-64 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-pop ${pos}`}
+          >
           <input
             autoFocus
             className="w-full border-b border-slate-100 px-3 py-2 text-sm text-slate-800 outline-none placeholder:text-slate-400"
@@ -336,8 +353,9 @@ export function AddMenu(props: {
               ))
             )}
           </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

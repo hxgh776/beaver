@@ -3,24 +3,24 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, getToken, setToken } from './api';
 import type { StatusInfo } from './api';
 import { BrandMark, Icon, Spinner, ToastProvider } from './ui';
+import { MotionProvider } from './motion';
 import { StatusPage } from './pages/StatusPage';
 import { ServersPage } from './pages/ServersPage';
 import { SyncPage } from './pages/SyncPage';
 import { GatewayPage } from './pages/GatewayPage';
 import { LogsPage } from './pages/LogsPage';
-import { DiscoveryPage } from './pages/DiscoveryPage';
 import { SkillsPage } from './pages/SkillsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 
+// 七个目的地（2026-11-30 评审定稿）：MCP 发现并入 MCP 管理的「＋」，调用日志排在 Skill 之后
 const TABS = [
   { key: 'status', label: '概览', icon: 'status', desc: '守护进程状态、运行环境与本机 Agent' },
-  { key: 'servers', label: 'MCP 管理', icon: 'servers', desc: '所有 MCP server 的统一管理：注册、启停与工具开关' },
-  { key: 'discovery', label: 'MCP 发现', icon: 'discovery', desc: '浏览官方 / Smithery / npm 源，一键收录' },
-  { key: 'sync', label: 'Agent 分发', icon: 'sync', desc: '分组管理，一次配置同步到 Claude Code、Cursor 等 agent' },
-  { key: 'gateway', label: '聚合网关', icon: 'gateway', desc: '多个 MCP 聚合为一个端点、访问令牌与上游进程' },
-  { key: 'logs', label: '调用日志', icon: 'logs', desc: '网关调用记录与上游进程输出' },
-  { key: 'skills', label: 'Skill 管理', icon: 'skills', desc: '安装 / 启停 / 更新 SKILL.md 技能，分发到 8 个 agent' },
+  { key: 'servers', label: 'MCP 管理', icon: 'servers', desc: '所有 MCP Server 的统一管理：注册、启停与工具开关' },
+  { key: 'sync', label: 'Agent 分发', icon: 'sync', desc: '分组管理，一次配置同步到 Claude Code、Cursor 等 Agent' },
+  { key: 'gateway', label: '聚合网关', icon: 'gateway', desc: '多个 MCP Server 聚合为一个端点与访问令牌' },
+  { key: 'skills', label: 'Skill 管理', icon: 'skills', desc: '安装 / 启停 / 更新 SKILL.md 技能，分发到 8 个 Agent' },
+  { key: 'logs', label: '调用日志', icon: 'logs', desc: '网关调用记录与 MCP Server 输出' },
   { key: 'settings', label: '设置', icon: 'settings', desc: '端口、开机自启、恢复备份、数据目录与关于' },
 ] as const;
 
@@ -33,9 +33,11 @@ function initialTab(): TabKey {
 
 export default function App() {
   return (
-    <ToastProvider>
-      <AppShell />
-    </ToastProvider>
+    <MotionProvider>
+      <ToastProvider>
+        <AppShell />
+      </ToastProvider>
+    </MotionProvider>
   );
 }
 
@@ -212,7 +214,7 @@ function AppShell() {
             网关{gwRunning ? '运行中' : '已停止'}
           </div>
           <div className="mt-1.5 px-1 text-xs leading-relaxed text-slate-400">
-            <kbd className="rounded border border-slate-300/80 bg-white px-1 py-0.5 font-mono text-slate-500">Alt+1-8</kbd> 切页 ·{' '}
+            <kbd className="rounded border border-slate-300/80 bg-white px-1 py-0.5 font-mono text-slate-500">Alt+1-7</kbd> 切页 ·{' '}
             <kbd className="rounded border border-slate-300/80 bg-white px-1 py-0.5 font-mono text-slate-500">/</kbd> 搜索
           </div>
         </div>
@@ -226,11 +228,10 @@ function AppShell() {
           </header>
           {tab === 'status' && <StatusPage onNavigate={switchTab} />}
           {tab === 'servers' && <ServersPage onNavigate={switchTab} />}
-          {tab === 'discovery' && <DiscoveryPage onNavigate={switchTab} />}
           {tab === 'sync' && <SyncPage />}
           {tab === 'gateway' && <GatewayPage onNavigate={switchTab} />}
+          {tab === 'skills' && <SkillsPage />}
           {tab === 'logs' && <LogsPage />}
-        {tab === 'skills' && <SkillsPage />}
           {tab === 'settings' && <SettingsPage />}
         </div>
       </main>

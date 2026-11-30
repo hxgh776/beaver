@@ -1,10 +1,11 @@
 // Package syncengine 把注册表 + 绑定矩阵落成各 agent 的配置变更（C3/C8）。
-// 对应 TS 侧 packages/core/src/sync.ts，行为 1:1 对齐。
+// 对应 TS 侧 packages/core/src/sync.ts。
 //
-//   - 直连 server → 按适配器写真实条目（键 = server.id）；
-//   - gatewayMode server → http 能力 agent 写公共 GATEWAY_KEY 指向网关；
+//   - Agent 分发 = 直连：绑定的 server 一律按适配器写真实条目（键 = server.id），不看 gatewayMode；
+//   - 聚合网关是另一件事：全量网关（/mcp）和自定义网关（/gw/<slug>/mcp）各自「配置到哪些 Agent」，
+//     为这些 Agent 各写一条 http 条目（键 = beaver-gateway / beaver-gateway-<id>），与直连条目并存；
 //   - 不支持 http 的 agent（如 Codex）→ G7 stdio 反向桥命令（桥 URL + token/headers）；
-//   - 不再受管的片段（解绑/删除/直连转网关）按 syncState 收敛移除；
+//   - 不再受管的片段（解绑/删除/网关取消配置）按 syncState 收敛移除；
 //   - 无桥可用且传输不支持 → 记入 unsupported 并跳过；
 //   - S0：homeDir 提供时启用发布日志（写前意图）与首写字节备份。
 package syncengine
@@ -12,6 +13,7 @@ package syncengine
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -132,22 +134,21 @@ func Sync(config *store.Config, opts Options, input Input) (Report, error) {
 			}
 		}
 		for _, c := range agentReport.Changes {
-			if c.Key == store.GatewayKey && c.Action == "upsert" {
+			// 全量网关（beaver-gateway）与自定义网关（beaver-gateway-<id>）的 upsert 都算「端点已按新令牌重写」
+			if c.Action == "upsert" && (c.Key == store.GatewayKey || strings.HasPrefix(c.Key, "beaver-gateway-")) {
 				gatewayEntryWritten = true
 			}
 		}
 		report.PerAgent = append(report.PerAgent, agentReport)
 	}
-	// M2.4：网关条目已按新 token 重写 → 轮换提醒解除；
-	// 或当前根本没有网关绑定（提醒已无对象）→ 一并解除
-	anyGatewayBound := false
-	for _, s := range config.Servers {
-		if s.GatewayMode && s.Enabled {
-			for _, b := range config.Bindings {
-				if b.ServerID == s.ID {
-					anyGatewayBound = true
-					break
-				}
+	// M2.4：端点条目已按新 token 重写 → 轮换提醒解除；
+	// 或当前没有任何端点配置给任何 Agent（提醒已无对象）→ 一并解除
+	anyGatewayBound := len(config.FullGatewayAgents) > 0
+	if !anyGatewayBound {
+		for _, gw := range config.Gateways {
+			if len(gw.AgentTypes) > 0 {
+				anyGatewayBound = true
+				break
 			}
 		}
 	}
@@ -184,10 +185,9 @@ func syncAgent(
 	// TS keyToServer：direct/bridge 键 → server.id；网关公共键 → undefined
 	keyToServer := map[string]*string{}
 
+	// Agent 分发 = 直连：绑定的 MCP Server 一律写完整配置，不再按 gatewayMode 分流。
+	// 网关使用是另一件事——由下面「配置到该 Agent 的端点」决定，两者自由组合、互不排斥。
 	for _, server := range enabled {
-		if server.GatewayMode {
-			continue
-		}
 		native := containsTransport(adapter.Transports(), server.Transport)
 		httpFamily := server.Transport == store.TransportHTTP || server.Transport == store.TransportSSE
 		if native {
@@ -223,67 +223,60 @@ func syncAgent(
 		}
 	}
 
-	hadGatewayKey := false
-	for _, k := range previous {
-		if k.Key == store.GatewayKey {
-			hadGatewayKey = true
-			break
-		}
+	// 配置到该 Agent 的聚合端点：全量网关（/mcp）+ 每个勾选了该 Agent 的自定义网关（/gw/<slug>/mcp）。
+	// 每个端点在 Agent 配置里是一条 http 条目（键名互不冲突），与上面的直连条目并存。
+	type endpoint struct {
+		key  string
+		path string // 以 / 开头，拼在 base 后面
 	}
-	gatewayServers := []*store.ServerDef{}
-	for _, s := range enabled {
-		if s.GatewayMode {
-			gatewayServers = append(gatewayServers, s)
+	endpoints := []endpoint{}
+	if slices.Contains(config.FullGatewayAgents, agentType) {
+		endpoints = append(endpoints, endpoint{key: store.GatewayKey, path: "/mcp"})
+	}
+	for _, gw := range config.Gateways {
+		if slices.Contains(gw.AgentTypes, agentType) {
+			endpoints = append(endpoints, endpoint{key: store.GatewayKeyOf(gw.ID), path: "/gw/" + gw.Slug + "/mcp"})
 		}
 	}
 
-	if len(gatewayServers) > 0 {
+	withAuth := config.Settings.AuthRequired != nil && *config.Settings.AuthRequired
+	base := fmt.Sprintf("http://127.0.0.1:%d", config.Settings.Port)
+	if len(endpoints) > 0 {
 		if containsTransport(adapter.Transports(), store.TransportHTTP) {
-			agentGatewayURL := fmt.Sprintf("http://127.0.0.1:%d/agents/%s/mcp", config.Settings.Port, agentType)
-			withAuth := config.Settings.AuthRequired != nil && *config.Settings.AuthRequired
-			gwEntry := &adapters.RawServerEntry{
-				Transport: store.TransportHTTP,
-				URL:       &agentGatewayURL,
+			for _, ep := range endpoints {
+				gwEntry := &adapters.RawServerEntry{
+					Transport: store.TransportHTTP,
+					URL:       ptr(base + ep.path),
+				}
+				if withAuth {
+					gwEntry.Headers = map[string]string{"Authorization": "Bearer " + config.Settings.Token}
+				}
+				writes = append(writes, adapters.FragmentWrite{Key: ep.key, Entry: gwEntry})
 			}
-			if withAuth {
-				token := config.Settings.Token
-				gwEntry.Headers = map[string]string{"Authorization": "Bearer " + token}
-			}
-			writes = append(writes, adapters.FragmentWrite{Key: store.GatewayKey, Entry: gwEntry})
 			// 项目更名前的旧公共键：顺手清理，避免在 agent 配置里残留死条目
 			writes = append(writes, adapters.FragmentWrite{Key: store.LegacyGatewayKey})
 		} else if opts.StdioBridge != nil {
-			// G7：Codex 等经 stdio 桥接入分组网关端点
-			agentGatewayURL := fmt.Sprintf("http://127.0.0.1:%d/agents/%s/mcp", config.Settings.Port, agentType)
-			withAuth := config.Settings.AuthRequired != nil && *config.Settings.AuthRequired
+			// G7：Codex 等经 stdio 桥接入聚合端点
 			token := ""
 			if withAuth {
 				token = config.Settings.Token
 			}
-			writes = append(writes, adapters.FragmentWrite{
-				Key:   store.GatewayKey,
-				Entry: bridgeEntry(opts.StdioBridge, store.GatewayKey, agentGatewayURL, nil, token),
-			})
+			for _, ep := range endpoints {
+				writes = append(writes, adapters.FragmentWrite{
+					Key:   ep.key,
+					Entry: bridgeEntry(opts.StdioBridge, ep.key, base+ep.path, nil, token),
+				})
+			}
 			writes = append(writes, adapters.FragmentWrite{Key: store.LegacyGatewayKey}) // 旧键清理
 		} else {
-			ids := ""
-			for i, s := range gatewayServers {
-				if i > 0 {
-					ids += ","
-				}
-				ids += s.ID
-			}
 			unsupported = append(unsupported, UnsupportedItem{
-				ServerID: ids,
-				Reason:   fmt.Sprintf("%s 原生不支持 http 传输且反向桥不可用", agentType),
+				ServerID: "gateway",
+				Reason:   fmt.Sprintf("%s 原生不支持 http 传输且反向桥不可用，无法接入聚合网关", agentType),
 			})
 		}
-	} else if hadGatewayKey {
-		writes = append(writes,
-			adapters.FragmentWrite{Key: store.GatewayKey},
-			adapters.FragmentWrite{Key: store.LegacyGatewayKey}, // 旧键清理
-		)
 	}
+	// 上次写过、这次没有任何端点配给该 Agent → 移除全量网关键与旧键（收敛在下面统一做，这里只需不写）。
+	// 自定义网关被删除或取消配置该 Agent 时，其 beaver-gateway-<id> 键同样由下面的收敛移除。
 
 	// 收敛：上次写过、本次不再受管的片段 → 移除
 	managedKeys := map[string]struct{}{}
@@ -402,6 +395,8 @@ func deref(s *string) string {
 	}
 	return *s
 }
+
+func ptr(s string) *string { return &s }
 
 // toRawEntry ServerDef → agent 原生条目（claude-style 形状，经适配器归一化语义）。
 func toRawEntry(s *store.ServerDef) *adapters.RawServerEntry {

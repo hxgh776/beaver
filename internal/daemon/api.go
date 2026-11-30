@@ -202,7 +202,7 @@ func registerAPIRoutes(rt *Router, d *Daemon) {
 		authRequired := d.Config.Settings.AuthRequired != nil && *d.Config.Settings.AuthRequired
 		SendJSON(ctx.Res, 200, map[string]any{
 			"version":        Version,
-		"commit":         version.Commit(),
+			"commit":         version.Commit(),
 			"uptimeSec":      d.UptimeSec(),
 			"homeDir":        d.Store.HomeDir,
 			"port":           d.ActualPort(),
@@ -815,6 +815,9 @@ func registerAPIRoutes(rt *Router, d *Daemon) {
 		SendJSON(ctx.Res, 200, status)
 	})
 
+	// —— 聚合网关（全量 + 自定义端点并存，见 gateway_api.go） ——
+	registerGatewayExtraRoutes(rt, d)
+
 	// —— 九源 registry 搜索（映射逻辑在 internal/discovery，编排在 registry_search.go） ——
 	registerRegistrySearchRoute(rt, d)
 
@@ -910,14 +913,33 @@ func registerSkillRoutes(rt *Router, d *Daemon) {
 
 	rt.Get("/api/skills/search", func(ctx *RequestContext) {
 		q := ctx.Query.Get("q")
+		source := ctx.Query.Get("source")
 		limit := clampInt(parseIntOr(ctx.Query.Get("limit"), 20), 1, 50)
 		offset := maxInt(parseIntOr(ctx.Query.Get("offset"), 0), 0)
-		result, err := d.Skills.Search(ctx.Req.Context(), q, limit, offset)
+		result, err := d.Skills.Search(ctx.Req.Context(), q, source, limit, offset)
 		if err != nil {
-			SendError(ctx.Res, 502, err.Error(), "SKILLS_SH_DOWN")
+			SendError(ctx.Res, 502, err.Error(), "SKILL_SEARCH_DOWN")
 			return
 		}
 		SendJSON(ctx.Res, 200, result)
+	})
+
+	// 手动创建：从空白 SKILL.md 起步，走收编机制入 SSOT
+	rt.Post("/api/skills/create", func(ctx *RequestContext) {
+		body, err := ctx.Body()
+		if err != nil {
+			SendError(ctx.Res, 400, err.Error())
+			return
+		}
+		name, _ := body["name"].(string)
+		description, _ := body["description"].(string)
+		enableFor := asSkillAgents(strList(body["enableFor"]))
+		row, err := d.Skills.Create(name, description, enableFor)
+		if err != nil {
+			SendError(ctx.Res, 400, err.Error(), "SKILL_CREATE_FAILED")
+			return
+		}
+		SendJSON(ctx.Res, 200, map[string]any{"skill": row})
 	})
 
 	rt.Post("/api/skills/install", func(ctx *RequestContext) {
@@ -935,6 +957,28 @@ func registerSkillRoutes(rt *Router, d *Daemon) {
 		branch, _ := body["branch"].(string)
 		enableFor := asSkillAgents(strList(body["enableFor"]))
 		row, err := d.Skills.InstallFromRepo(ctx.Req.Context(), repo, skill, branch, enableFor)
+		if err != nil {
+			SendError(ctx.Res, 400, err.Error(), "SKILL_INSTALL_FAILED")
+			return
+		}
+		SendJSON(ctx.Res, 200, map[string]any{"skill": row})
+	})
+
+	// clawhub 安装：经 clawhub 下载端点取技能 zip 后收编（slugs 不是 GitHub 坐标）
+	rt.Post("/api/skills/install-clawhub", func(ctx *RequestContext) {
+		body, err := ctx.Body()
+		if err != nil {
+			SendError(ctx.Res, 400, err.Error())
+			return
+		}
+		slug, _ := body["slug"].(string)
+		ownerHandle, _ := body["ownerHandle"].(string)
+		if slug == "" {
+			SendError(ctx.Res, 400, "slug 不能为空")
+			return
+		}
+		enableFor := asSkillAgents(strList(body["enableFor"]))
+		row, err := d.Skills.InstallFromClawHub(ctx.Req.Context(), slug, ownerHandle, enableFor)
 		if err != nil {
 			SendError(ctx.Res, 400, err.Error(), "SKILL_INSTALL_FAILED")
 			return

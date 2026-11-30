@@ -152,9 +152,16 @@ func (s *Service) skillRow(id string) (store.InstalledSkill, error) {
 	return store.InstalledSkill{}, inputErrf("未安装的 skill: %s", id)
 }
 
-// Search skills.sh 搜索。
-func (s *Service) Search(ctx context.Context, q string, limit, offset int) (SearchResult, error) {
-	return SearchSkillsSh(ctx, s.opts.SkillsShBase, q, limit, offset, 10*time.Second)
+// Search 技能搜索：source = skills.sh（默认）/ clawhub / github。
+func (s *Service) Search(ctx context.Context, q, source string, limit, offset int) (SearchResult, error) {
+	switch source {
+	case "clawhub":
+		return SearchClawHub(ctx, q, limit)
+	case "github":
+		return SearchGitHubSkills(ctx, q, limit)
+	default:
+		return SearchSkillsSh(ctx, s.opts.SkillsShBase, q, limit, offset, 10*time.Second)
+	}
 }
 
 // List 已安装技能与投影状态。
@@ -443,7 +450,7 @@ type LocalSkillScanError struct {
 
 // LocalSkillScanResult 本机 skill 扫描结果。
 type LocalSkillScanResult struct {
-	Items  []LocalSkillScanItem `json:"items"`
+	Items  []LocalSkillScanItem  `json:"items"`
 	Errors []LocalSkillScanError `json:"errors"`
 }
 
@@ -661,6 +668,10 @@ type admitInput struct {
 	Repo          *RepoRef
 	ReadmeURL     *string
 	EnableFor     []string
+	// ClawHubSlug / ClawHubOwner clawhub 来源标识：落在 InstalledSkill 上，
+	// 让本地收编形态的 clawhub Skill 也能提供「更新」（重新下载最新 zip）。
+	ClawHubSlug  *string
+	ClawHubOwner *string
 	// AdoptedFrom 纳管来源 agent（仅本机扫描纳管设置），用于分发守卫。
 	AdoptedFrom *string
 }
@@ -744,6 +755,9 @@ func (s *Service) admit(input admitInput) (store.InstalledSkill, error) {
 		row.ContentHash = contentHash
 		row.UpdatedAt = now
 		row.InstalledAt = now // 乐观锁前滚：重装视同新装
+		// clawhub 来源标识随刷新保持最新（与本条内容的同源刷新无关，始终覆盖）
+		row.ClawHubSlug = input.ClawHubSlug
+		row.ClawHubOwner = input.ClawHubOwner
 		if input.AdoptedFrom != nil {
 			row.AdoptedFrom = input.AdoptedFrom // 刷新时保留/更新纳管来源
 		}
@@ -762,6 +776,7 @@ func (s *Service) admit(input admitInput) (store.InstalledSkill, error) {
 			InstalledAt: now,
 			UpdatedAt:   now,
 			AdoptedFrom: input.AdoptedFrom,
+			ClawHubSlug: input.ClawHubSlug, ClawHubOwner: input.ClawHubOwner,
 		})
 		row = &config.Skills[len(config.Skills)-1]
 		// 关联表默认全关：启用是显式动作（与 MCP 分发语义一致）

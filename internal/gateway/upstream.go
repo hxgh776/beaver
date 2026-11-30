@@ -429,7 +429,8 @@ func derefSlice(p *[]string) []string {
 	return *p
 }
 
-// Manager 上游集合管理：按注册表中 gatewayMode && enabled 的 server 建立连接。
+// Manager 上游集合管理：按注册表中 enabled 的 server 建立连接。
+// MCP Server 不再区分网关 / 直连模式：只要启用，就可以被全量端点、自定义网关或（旧的）per-agent 端点聚合。
 type Manager struct {
 	mu        sync.Mutex
 	getDefs   func() []*store.ServerDef
@@ -440,11 +441,11 @@ func NewManager(getDefs func() []*store.ServerDef) *Manager {
 	return &Manager{getDefs: getDefs, upstreams: map[string]*Upstream{}}
 }
 
-// AggregateDefs 聚合端点包含的上游。
+// AggregateDefs 全量聚合端点包含的上游：全部启用的 MCP Server。
 func (m *Manager) AggregateDefs() []*store.ServerDef {
 	out := []*store.ServerDef{}
 	for _, d := range m.getDefs() {
-		if d.GatewayMode && d.Enabled {
+		if d.Enabled {
 			out = append(out, d)
 		}
 	}
