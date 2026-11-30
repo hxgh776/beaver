@@ -204,7 +204,7 @@ func installLinux(homeOverride string) (string, error) {
 	}
 	execStr := strings.Join(quoted, " ")
 	unit := `[Unit]
-Description=Beaver daemon (dam start)
+Description=Beaver daemon (beaver start)
 
 [Service]
 Type=oneshot

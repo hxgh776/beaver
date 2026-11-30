@@ -152,7 +152,7 @@ function AppShell() {
           <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
             无法连接 daemon（{String((status.error as Error).message)}）。请确认已运行{' '}
-            <code className="rounded bg-rose-100 px-1 py-0.5 font-mono text-xs">dam start</code>。
+            <code className="rounded bg-rose-100 px-1 py-0.5 font-mono text-xs">beaver start</code>。
           </div>
         </div>
       </div>
@@ -264,7 +264,7 @@ function TokenGate({ onOk }: { onOk: () => void }) {
         </div>
         <p className="mb-4 text-xs leading-relaxed text-slate-500">
           输入访问令牌（见 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">~/.beaver/config.json</code>{' '}
-          的 settings.token，或 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">dam status</code>）
+          的 settings.token，或 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">beaver status</code>）
         </p>
         <input
           data-testid="token-input"

@@ -126,7 +126,7 @@ func logFailure(command string, err error) {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `beaver（dam）——本地 Agent 能力总控台
+	fmt.Fprint(os.Stderr, `beaver——本地 Agent 能力总控台
 
 用法: beaver [--home <dir>] [--agent-home <dir>] [--port <n>] <command>
 

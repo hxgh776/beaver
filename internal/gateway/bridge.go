@@ -203,7 +203,7 @@ func createBridgeServer(opts BridgeOptions) *mcp.Server {
 // RunBridgeStdio 独立入口：连接 stdio 并服务直到 stdin 关闭。
 func RunBridgeStdio(opts BridgeOptions) error {
 	server := createBridgeServer(opts)
-	fmt.Fprintf(os.Stderr, "[dam bridge] → %s\n", opts.URL)
+	fmt.Fprintf(os.Stderr, "[beaver bridge] → %s\n", opts.URL)
 	return server.Run(context.Background(), &mcp.StdioTransport{})
 }
 
