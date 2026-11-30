@@ -88,6 +88,11 @@ export interface AgentInfo {
   syncState: { keyStates: { key: string; hash: string }[]; updatedAt: string } | null;
 }
 
+/** Agent 列表统一排序：已安装的排前面，其余保持后端原顺序（Array.prototype.sort 是稳定的） */
+export function sortAgents<T extends { detected: boolean }>(list: T[]): T[] {
+  return [...list].sort((a, b) => Number(b.detected) - Number(a.detected));
+}
+
 export interface GroupInfo {
   id: string;
   name: string;
@@ -95,6 +100,31 @@ export interface GroupInfo {
   agentTypes: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** 自定义聚合网关：/gw/<slug>/mcp，与全量网关 /mcp 并存 */
+export interface CustomGateway {
+  id: string;
+  name: string;
+  slug: string;
+  serverIds: string[];
+  agentTypes: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GatewaysInfo {
+  gateways: CustomGateway[];
+  /** 全量网关（/mcp）「配置到哪些 Agent」 */
+  fullGatewayAgents: string[];
+}
+
+export interface GatewayTestResult {
+  serverId: string;
+  ok: boolean;
+  toolCount: number;
+  durationMs: number;
+  error?: string;
 }
 
 export interface ServerDefDTO {
@@ -210,6 +240,9 @@ export interface SkillWithStatus {
   updatedAt: string;
   /** 纳管来源 agent（本机扫描纳管时记录） */
   adoptedFrom?: string;
+  /** clawhub 来源标识：经 clawhub 安装时记录，「更新」按同源重新下载 */
+  clawHubSlug?: string;
+  clawHubOwner?: string;
   targets: SkillProjectionStatusDTO[];
 }
 
@@ -249,7 +282,7 @@ export interface SkillAdoptReport {
 export interface SkillSearchResult {
   query: string;
   count: number;
-  skills: Array<{ skillId: string; name: string; installs: number; repo: string; branch: string }>;
+  skills: Array<{ skillId: string; name: string; installs: number; repo: string; branch: string; owner?: string }>;
 }
 
 export interface SkillUpdateReport {
@@ -285,6 +318,6 @@ export interface BackupFileInfo {
 }
 
 export interface BackupGroups {
-  groups: Array<{ agentType: string; files: BackupFileInfo[] }>;
+  groups: Array<{ agentType: string; displayName?: string; files: BackupFileInfo[] }>;
   configBackups: BackupFileInfo[];
 }

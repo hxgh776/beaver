@@ -46,29 +46,40 @@ func IsToolEnabled(def *store.ServerDef, toolName string) bool {
 }
 
 // buildServer 构造一个 MCP server 实例（每次 HTTP 请求新建，TS 同款 stateless 模式）。
-func (g *Gateway) buildServer(upstreamID, agentScope string) *mcp.Server {
+func (g *Gateway) buildServer(upstreamID, agentScope, customScope string) *mcp.Server {
 	impl := &mcp.Implementation{Name: "beaver", Version: "0.1.0"}
 	if upstreamID != "" {
 		impl.Name = "beaver:" + upstreamID
+	} else if customScope != "" {
+		impl.Name = "beaver:gw-" + customScope
 	}
 	srv := mcp.NewServer(impl, &mcp.ServerOptions{
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	})
-	srv.AddReceivingMiddleware(g.middlewareFor(upstreamID, agentScope))
+	srv.AddReceivingMiddleware(g.middlewareFor(upstreamID, agentScope, customScope))
 	return srv
+}
+
+// endpointScope 端点作用域 → 调用日志里的 scope 标识。
+func endpointScope(upstreamID, agentScope, customScope string) string {
+	switch {
+	case upstreamID != "":
+		return "single:" + upstreamID
+	case agentScope != "":
+		return "agent:" + agentScope
+	case customScope != "":
+		return "custom:" + customScope
+	}
+	return "aggregate"
 }
 
 // middlewareFor 按端点作用域生成请求拦截器：
 //   - upstreamID 非空：per-server 独立端点，工具名保持原始形态；
-//   - agentScope 非空：per-agent 分组端点，只含该 agent 的有效绑定；
-//   - 两者皆空：聚合端点。
-func (g *Gateway) middlewareFor(upstreamID, agentScope string) mcp.Middleware {
-	scope := "aggregate"
-	if upstreamID != "" {
-		scope = "single:" + upstreamID
-	} else if agentScope != "" {
-		scope = "agent:" + agentScope
-	}
+//   - agentScope 非空：per-agent 分组端点，只含该 agent 的有效绑定（旧端点，保留兼容）；
+//   - customScope 非空：自定义聚合网关，只含该网关勾选的 MCP Server；
+//   - 三者皆空：全量聚合端点，含全部启用的 MCP Server。
+func (g *Gateway) middlewareFor(upstreamID, agentScope, customScope string) mcp.Middleware {
+	scope := endpointScope(upstreamID, agentScope, customScope)
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			switch method {
@@ -76,7 +87,7 @@ func (g *Gateway) middlewareFor(upstreamID, agentScope string) mcp.Middleware {
 				if upstreamID != "" {
 					return g.handleSingleListTools(ctx, upstreamID)
 				}
-				return g.handleAggregateListTools(ctx, scope, agentScope)
+				return g.handleAggregateListTools(ctx, scope, agentScope, customScope)
 			case "tools/call":
 				params := req.(*mcp.ServerRequest[*mcp.CallToolParamsRaw]).Params
 				if upstreamID != "" {
@@ -89,26 +100,29 @@ func (g *Gateway) middlewareFor(upstreamID, agentScope string) mcp.Middleware {
 	}
 }
 
-// handleAggregateListTools tools/list：合并所有就绪上游（可按 agent 过滤）；
+// handleAggregateListTools tools/list：合并所有就绪上游（可按 agent 或自定义网关过滤）；
 // 冲突工具名加 `serverId__` 前缀；被停用的工具直接剔除（上下文成本控制）。
-func (g *Gateway) handleAggregateListTools(ctx context.Context, scope, agentScope string) (mcp.Result, error) {
-	var bound map[string]struct{}
-	if agentScope != "" {
-		bound = g.boundIDs(agentScope)
+func (g *Gateway) handleAggregateListTools(ctx context.Context, scope, agentScope, customScope string) (mcp.Result, error) {
+	var keep map[string]struct{}
+	switch {
+	case agentScope != "":
+		keep = g.boundIDs(agentScope)
+	case customScope != "":
+		keep = g.customGatewayIDs(customScope)
 	}
 	type result struct {
 		up    *Upstream
 		tools []*mcp.Tool
 		err   error
 	}
-	// 过滤在抓取之前：per-agent 端点不该为未绑定的上游拉起进程
+	// 过滤在抓取之前：受限端点不该为集合之外的上游拉起进程
 	defs := []*store.ServerDef{}
 	for _, d := range g.mgr.AggregateDefs() {
-		if bound == nil {
+		if keep == nil {
 			defs = append(defs, d)
 			continue
 		}
-		if _, keep := bound[d.ID]; keep {
+		if _, ok := keep[d.ID]; ok {
 			defs = append(defs, d)
 		}
 	}

@@ -27,10 +27,10 @@ type spec struct {
 }
 
 var specs = []spec{
-	{"node", "stdio server 与反向桥的运行时"},
-	{"npx", "npx 型 server 启动"},
-	{"uvx", "python 型 server 启动"},
-	{"docker", "容器型 server 启动"},
+	{"node", "运行 stdio MCP Server 与反向桥"},
+	{"npx", "npx 型 MCP Server 启动"},
+	{"uvx", "python 型 MCP Server 启动"},
+	{"docker", "容器型 MCP Server 启动"},
 	{"git", "通用版本控制"},
 }
 

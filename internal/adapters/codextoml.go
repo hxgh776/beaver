@@ -169,11 +169,13 @@ func (a *CodexTomlAdapter) Apply(file string, writes []FragmentWrite, options Ap
 		}
 	}
 
-	managedKeys := map[string]struct{}{}
-	for _, p := range plan {
-		managedKeys[p.Key] = struct{}{}
+	// 剥离集合只含真正要动的键（upsert / remove）。未变更（none）与冲突跳过的段必须原样保留——
+	// 若按全部计划键剥离，未变更段会被剥掉且不再补回（直连 + 网关并存的第二轮改写即触发）。
+	stripKeys := map[string]struct{}{}
+	for _, p := range mutations {
+		stripKeys[p.Key] = struct{}{}
 	}
-	rest := StripManagedSections(sourceText, managedKeys)
+	rest := StripManagedSections(sourceText, stripKeys)
 	appended := []string{}
 	for _, p := range plan {
 		if p.Action == "upsert" {
@@ -195,12 +197,12 @@ func (a *CodexTomlAdapter) Apply(file string, writes []FragmentWrite, options Ap
 		return ApplyResult{}, err
 	}
 
-	// 校验：非托管区字节级一致 + 管辖键解析结果与目标一致
+	// 校验：非托管区字节级一致 + 管辖键解析结果与目标一致（用与写入相同的剥离集合）
 	verified := false
 	reread, rereadOk, err := fsutil.ReadTextIfExists(file)
 	if err == nil && rereadOk {
-		restOriginal := StripManagedSections(sourceText, managedKeys)
-		restNew := StripManagedSections(reread, managedKeys)
+		restOriginal := StripManagedSections(sourceText, stripKeys)
+		restNew := StripManagedSections(reread, stripKeys)
 		if restOriginal == restNew {
 			if reparsed, perr := a.parseOrThrow(reread, file); perr == nil {
 				reparsedServers := nativeObject(reparsed, "mcp_servers")

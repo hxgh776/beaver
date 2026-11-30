@@ -102,11 +102,14 @@ type Daemon struct {
 	Skills *skills.Service
 	// GatewaySnapshots 上游运行态快照（网关注入）
 	GatewaySnapshots func() any
-	UpstreamControl  UpstreamControlHook
-	ProbeTools       ProbeToolsHook
-	UpstreamLogs     UpstreamLogsHook
-	RecentCalls      RecentCallsHook
-	InvokeTool       InvokeToolHook
+	// GatewayTestEndpoint 经网关完整链路测试一个端点（"" = 全量 /mcp，自定义网关传其 ID）；
+	// 逐个 MCP Server 拉起并 tools/list，报告通 / 不通与工具数。
+	GatewayTestEndpoint func(gatewayID string) any
+	UpstreamControl     UpstreamControlHook
+	ProbeTools          ProbeToolsHook
+	UpstreamLogs        UpstreamLogsHook
+	RecentCalls         RecentCallsHook
+	InvokeTool          InvokeToolHook
 
 	opts       Options
 	syncOpts   syncengine.Options
@@ -335,8 +338,8 @@ func (d *Daemon) handle(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	// 1) MCP 网关端点（含 per-server 与 per-agent 分组端点）
-	if pathname == "/mcp" || strings.HasPrefix(pathname, "/servers/") || strings.HasPrefix(pathname, "/agents/") {
+	// 1) MCP 网关端点（全量 /mcp、自定义 /gw/<slug>/mcp、per-server 与旧的 per-agent 端点）
+	if pathname == "/mcp" || strings.HasPrefix(pathname, "/servers/") || strings.HasPrefix(pathname, "/agents/") || strings.HasPrefix(pathname, "/gw/") {
 		if d.GatewayHTTP != nil && d.GatewayHTTP(w, r, pathname, query) {
 			return
 		}

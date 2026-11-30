@@ -50,6 +50,21 @@ func registerSettingsRoutes(rt *Router, d *Daemon) {
 
 	// —— 备份列表（backups/<agentType>/ 滚动备份 + config.json 自身备份） ——
 	rt.Get("/api/backups", func(ctx *RequestContext) {
+		// 分组目录名 = agentType 内部 ID；展示一律用产品名（Cursor / ZCode…），
+		// first-write 是「首次写入前原始快照」专用目录，不是 Agent。
+		agentNames := map[string]string{}
+		for _, def := range adapters.AgentDefinitions("") {
+			agentNames[def.Type] = def.DisplayName
+		}
+		displayNameFor := func(dir string) string {
+			if name, ok := agentNames[dir]; ok {
+				return name
+			}
+			if dir == "first-write" {
+				return "首次写入（原始快照）"
+			}
+			return dir
+		}
 		root := d.Store.BackupsDir()
 		groups := []map[string]any{}
 		entries, err := os.ReadDir(root)
@@ -77,8 +92,15 @@ func registerSettingsRoutes(rt *Router, d *Daemon) {
 				sort.Slice(files, func(a, b int) bool {
 					return fmt.Sprint(files[a]["name"]) > fmt.Sprint(files[b]["name"])
 				})
-				groups = append(groups, map[string]any{"agentType": e.Name(), "files": files})
+				groups = append(groups, map[string]any{
+					"agentType":   e.Name(),
+					"displayName": displayNameFor(e.Name()),
+					"files":       files,
+				})
 			}
+			sort.Slice(groups, func(a, b int) bool {
+				return fmt.Sprint(groups[a]["agentType"]) < fmt.Sprint(groups[b]["agentType"])
+			})
 		}
 		configBackups := []map[string]any{}
 		configEntries, err := os.ReadDir(d.Store.ConfigBackupsDir())

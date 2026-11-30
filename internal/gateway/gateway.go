@@ -34,6 +34,7 @@ const (
 var (
 	perServerRe = regexp.MustCompile(`^/servers/([^/]+)/mcp$`)
 	perAgentRe  = regexp.MustCompile(`^/agents/([^/]+)/mcp$`)
+	customGWRe  = regexp.MustCompile(`^/gw/([^/]+)/mcp$`)
 )
 
 // Gateway MCP 网关。
@@ -81,6 +82,7 @@ func (g *Gateway) Attach() {
 	}
 	d.GatewayStatusFn = g.Status
 	d.GatewaySnapshots = func() any { return g.mgr.Snapshots() }
+	d.GatewayTestEndpoint = func(gatewayID string) any { return g.TestEndpoint(gatewayID) }
 	d.UpstreamControl = func(id string, action string) (daemon.UpstreamControlResult, error) {
 		u := g.mgr.Get(id)
 		if u == nil {
@@ -175,6 +177,73 @@ func (g *Gateway) Status() daemon.GatewayStatus {
 // UpstreamSnapshots 上游运行态列表。
 func (g *Gateway) UpstreamSnapshots() []UpstreamSnapshot { return g.mgr.Snapshots() }
 
+// EndpointTestResult 连通性测试的单行结果。
+type EndpointTestResult struct {
+	ServerID   string `json:"serverId"`
+	OK         bool   `json:"ok"`
+	ToolCount  int    `json:"toolCount"`
+	DurationMs int64  `json:"durationMs"`
+	Error      string `json:"error,omitempty"`
+}
+
+// TestEndpoint 经网关完整链路测试一个端点：逐个 MCP Server 拉起（懒启动路径与真实调用一致）
+// 并 tools/list，报告通 / 不通与工具数。gatewayID 为空 = 全量端点（/mcp），否则为自定义网关 ID。
+func (g *Gateway) TestEndpoint(gatewayID string) []EndpointTestResult {
+	defs := g.mgr.AggregateDefs()
+	if gatewayID != "" {
+		ids := map[string]struct{}{}
+		found := false
+		for _, gw := range g.daemon.Config.Gateways {
+			if gw.ID == gatewayID {
+				found = true
+				for _, id := range gw.ServerIDs {
+					ids[id] = struct{}{}
+				}
+				break
+			}
+		}
+		if !found {
+			return []EndpointTestResult{}
+		}
+		filtered := []*store.ServerDef{}
+		for _, d := range defs {
+			if _, keep := ids[d.ID]; keep {
+				filtered = append(filtered, d)
+			}
+		}
+		defs = filtered
+	}
+	results := make([]EndpointTestResult, len(defs))
+	done := make(chan int, len(defs))
+	for i, d := range defs {
+		go func(i int, d *store.ServerDef) {
+			started := time.Now()
+			u := g.mgr.Get(d.ID)
+			if u == nil {
+				results[i] = EndpointTestResult{ServerID: d.ID, Error: "MCP Server 不存在或未启用"}
+				done <- i
+				return
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+			defer cancel()
+			tools, err := u.ListTools(ctx, false)
+			res := EndpointTestResult{ServerID: d.ID, DurationMs: time.Since(started).Milliseconds()}
+			if err != nil {
+				res.Error = err.Error()
+			} else {
+				res.OK = true
+				res.ToolCount = len(tools)
+			}
+			results[i] = res
+			done <- i
+		}(i, d)
+	}
+	for range defs {
+		<-done
+	}
+	return results
+}
+
 // invokeTool M3.1 调试台：直接调用某 server 的某工具。
 func (g *Gateway) invokeTool(id string, tool string, args map[string]any) (any, error) {
 	u := g.mgr.Get(id)
@@ -221,6 +290,21 @@ func isToolEnabledFor(d *daemon.Daemon, serverID, toolName string) bool {
 // boundIDs agent 的有效绑定（直连 ∪ 分组）。
 func (g *Gateway) boundIDs(agentType string) map[string]struct{} {
 	return registry.EffectiveBoundIDs(g.daemon.Config, agentType)
+}
+
+// customGatewayIDs 自定义网关勾选的 MCP Server ID 集合；slug 不存在时返回 nil。
+func (g *Gateway) customGatewayIDs(slug string) map[string]struct{} {
+	for _, gw := range g.daemon.Config.Gateways {
+		if gw.Slug != slug {
+			continue
+		}
+		ids := map[string]struct{}{}
+		for _, id := range gw.ServerIDs {
+			ids[id] = struct{}{}
+		}
+		return ids
+	}
+	return nil
 }
 
 func (g *Gateway) toolIndexFor(scope string) map[string]ToolIndexEntry {
@@ -315,14 +399,17 @@ func (g *Gateway) ReadRecentCallsFromDisk() []CallRecord {
 // httpHandler 返回挂载到 daemon 的 HTTP 处理钩子。
 func (g *Gateway) httpHandler() daemon.GatewayHTTPHook {
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		upstreamID, agentScope := "", ""
+		upstreamID, agentScope, customScope := "", "", ""
 		if v := r.Context().Value(ctxKeyUpstream{}); v != nil {
 			upstreamID = v.(string)
 		}
 		if v := r.Context().Value(ctxKeyAgent{}); v != nil {
 			agentScope = v.(string)
 		}
-		return g.buildServer(upstreamID, agentScope)
+		if v := r.Context().Value(ctxKeyCustom{}); v != nil {
+			customScope = v.(string)
+		}
+		return g.buildServer(upstreamID, agentScope, customScope)
 	}, &mcp.StreamableHTTPOptions{
 		Stateless:    true, // 规避各 agent 会话行为差异（§1.5-C）
 		JSONResponse: true,
@@ -342,7 +429,7 @@ func (g *Gateway) httpHandler() daemon.GatewayHTTPHook {
 			return true
 		}
 
-		var upstreamID, agentScope string
+		var upstreamID, agentScope, customScope string
 		if pathname != "/mcp" {
 			if m := perServerRe.FindStringSubmatch(pathname); m != nil {
 				if id, err := url.PathUnescape(m[1]); err == nil {
@@ -351,7 +438,7 @@ func (g *Gateway) httpHandler() daemon.GatewayHTTPHook {
 					upstreamID = m[1]
 				}
 				if !g.mgr.Has(upstreamID) {
-					sendGatewayError(w, 404, fmt.Sprintf("上游不存在或未启用: %s", upstreamID), "")
+					sendGatewayError(w, 404, fmt.Sprintf("MCP Server 不存在或未启用: %s", upstreamID), "")
 					return true
 				}
 			} else if m := perAgentRe.FindStringSubmatch(pathname); m != nil {
@@ -359,6 +446,16 @@ func (g *Gateway) httpHandler() daemon.GatewayHTTPHook {
 					agentScope = id
 				} else {
 					agentScope = m[1]
+				}
+			} else if m := customGWRe.FindStringSubmatch(pathname); m != nil {
+				if id, err := url.PathUnescape(m[1]); err == nil {
+					customScope = id
+				} else {
+					customScope = m[1]
+				}
+				if g.customGatewayIDs(customScope) == nil {
+					sendGatewayError(w, 404, fmt.Sprintf("自定义网关不存在: %s", customScope), "")
+					return true
 				}
 			} else {
 				sendGatewayError(w, 404, "not found", "")
@@ -373,6 +470,9 @@ func (g *Gateway) httpHandler() daemon.GatewayHTTPHook {
 		if agentScope != "" {
 			ctx = context.WithValue(ctx, ctxKeyAgent{}, agentScope)
 		}
+		if customScope != "" {
+			ctx = context.WithValue(ctx, ctxKeyCustom{}, customScope)
+		}
 		handler.ServeHTTP(w, r.WithContext(ctx))
 		return true
 	}
@@ -380,6 +480,7 @@ func (g *Gateway) httpHandler() daemon.GatewayHTTPHook {
 
 type ctxKeyUpstream struct{}
 type ctxKeyAgent struct{}
+type ctxKeyCustom struct{}
 
 func authRequired(d *daemon.Daemon) bool {
 	return d.Config.Settings.AuthRequired != nil && *d.Config.Settings.AuthRequired
