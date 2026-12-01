@@ -111,9 +111,14 @@ func (c *CLI) runBoth(ctx context.Context, timeout time.Duration, args ...string
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	exe, err := c.ResolveBinary()
-	if err != nil {
-		return "", "", err
+	// 注入的 fake Runner 不真实执行：跳过真实 PATH 解析，注入型测试免装 CLI。
+	exe := "multica"
+	if c.Runner == nil {
+		resolved, err := c.ResolveBinary()
+		if err != nil {
+			return "", "", err
+		}
+		exe = resolved
 	}
 
 	prefix := []string{}
