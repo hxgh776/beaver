@@ -65,6 +65,8 @@ export function SkillsPage() {
   const [enableOnInstall, setEnableOnInstall] = useState(true);
   const [plusOpen, setPlusOpen] = useState(false);
   const plusRoot = useRef<HTMLDivElement>(null);
+  // 打开瞬间记录按钮视口坐标：菜单用 fixed 定位，窗口再矮也只在自己内部滚动
+  const [plusAnchor, setPlusAnchor] = useState<{ top: number; right: number; maxHeight: number }>({ top: 0, right: 0, maxHeight: 320 });
   // 单活动弹窗：同一时间只允许一个（修复「从 Agent 导入」的异步扫描弹窗叠在搜索弹窗上、
   // 关闭后残留看不见的遮罩导致另一个弹窗关不掉的问题）
   const [activeModal, setActiveModal] = useState<'none' | 'search' | 'create' | 'scan'>('none');
@@ -455,7 +457,14 @@ export function SkillsPage() {
                 type="button"
                 data-testid="btn-skills-add"
                 aria-label="新增 Skill"
-                onClick={() => setPlusOpen((v) => !v)}
+                onClick={() => {
+                  // fixed 定位 + 按钮实测坐标：菜单不再被父容器裁剪，窗口矮时收进自身滚动
+                  if (!plusOpen && plusRoot.current) {
+                    const r = plusRoot.current.getBoundingClientRect();
+                    setPlusAnchor({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right), maxHeight: Math.max(160, window.innerHeight - r.bottom - 12) });
+                  }
+                  setPlusOpen((v) => !v);
+                }}
                 className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500 text-white shadow-sm shadow-brand-500/25 transition-[color,background-color,transform] duration-150 hover:bg-brand-600 active:scale-[0.97]"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-4 w-4" aria-hidden>
@@ -469,8 +478,8 @@ export function SkillsPage() {
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.95, transition: transition.menu }}
                     transition={spring.pop}
-                    style={{ transformOrigin: 'top right' }}
-                    className="absolute right-0 top-full z-30 mt-1.5 flex w-72 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-pop"
+                    style={{ transformOrigin: 'top right', top: plusAnchor.top, right: plusAnchor.right, maxHeight: plusAnchor.maxHeight }}
+                    className="fixed z-30 flex w-72 flex-col overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-pop"
                   >
                     {PLUS_ITEMS.map((it) => (
                       <button
