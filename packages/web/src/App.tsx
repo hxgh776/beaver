@@ -128,7 +128,19 @@ function AppShell() {
     retry: false,
     staleTime: 10 * 60_000,
     refetchOnWindowFocus: false,
+    // 长开的面板每 30 分钟自动复查一次（daemon 侧有 5 分钟缓存，轮询开销可忽略）
+    refetchInterval: 30 * 60_000,
   });
+
+  // 自动发现新版本时主动弹更新窗口：同一版本每次会话只弹一次，关掉后本轮不再打扰
+  const promptedUpdateVersion = useRef<string | null>(null);
+  useEffect(() => {
+    const info = updateCheck.data;
+    if (!info?.hasUpdate || !info.latestVersion) return;
+    if (promptedUpdateVersion.current === info.latestVersion) return;
+    promptedUpdateVersion.current = info.latestVersion;
+    setUpdateModalOpen(true);
+  }, [updateCheck.data]);
 
   const manualCheckUpdate = useMutation({
     mutationFn: () => api.get<UpdateCheckInfo>('/api/update/check?force=1'),
