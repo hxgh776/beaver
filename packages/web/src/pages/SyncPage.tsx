@@ -185,10 +185,10 @@ export function SyncPage() {
     <div>
       {/* 页头操作 + 待同步横幅 */}
       <div className="mb-4 flex justify-end gap-2">
-        <Btn testId="btn-dry-run" onClick={() => sync.mutate(true)}>
+        <Btn small testId="btn-dry-run" onClick={() => sync.mutate(true)}>
           {sync.isPending ? '处理中…' : '预览变更'}
         </Btn>
-        <Btn kind="primary" testId="btn-sync" disabled={sync.isPending} onClick={() => sync.mutate(false)}>
+        <Btn small kind="primary" testId="btn-sync" disabled={sync.isPending} onClick={() => sync.mutate(false)}>
           同步到所有 Agent
         </Btn>
       </div>
@@ -292,10 +292,10 @@ export function SyncPage() {
                     <td className="px-4 py-3">
                       <input type="checkbox" className="h-4 w-4" checked={selected.has(a.agentType)} onChange={() => toggleSelect(a.agentType)} />
                     </td>
-                    <td className="px-2 py-3">
-                      <span className="font-semibold text-slate-800">{a.displayName}</span>
+                    <td className="whitespace-nowrap px-2 py-3">
+                      <span className="font-medium text-slate-700">{a.displayName}</span>
                       {!a.detected && (
-                        <span title="未发现配置文件">
+                        <span title="未发现配置文件" className="ml-1.5">
                           <Badge tone="gray">未发现</Badge>
                         </span>
                       )}
@@ -352,7 +352,7 @@ export function SyncPage() {
                 const bound = agentList.filter((a) => a.boundServerIds.includes(s.id));
                 return (
                   <tr key={s.id} className="border-b border-slate-100 transition-colors last:border-b-0 hover:bg-slate-50/60">
-                    <td className="px-4 py-3 font-semibold text-slate-800">{s.name}</td>
+                    <td className="px-4 py-3 font-medium text-slate-700">{s.name}</td>
                     <td className="px-3 py-3">
                       <ChipRow>
                         {bound.map((a) => (
