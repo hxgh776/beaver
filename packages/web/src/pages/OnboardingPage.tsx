@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import type { AgentInfo, ImportGroup, SyncReport } from '../api';
 import { Badge, BrandMark, Btn, Card, Chip, Field, Icon, Spinner, useToast } from '../ui';
+import { ImportConfigModal } from '../components/MigrationModals';
 
 // —— 首启向导（M4，2026-11-30 评审定稿）：
 // 探测 → 导入 → 分发（第 3 步先选 Agent、选写入方式，原来只能对全部 Agent 全量同步，
@@ -16,6 +17,7 @@ export function OnboardingPage({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
   const [importedCount, setImportedCount] = useState<number | null>(null);
   const [done, setDone] = useState(false);
+  const [migrateOpen, setMigrateOpen] = useState(false);
   const qc = useQueryClient();
   const toast = useToast();
 
@@ -62,7 +64,28 @@ export function OnboardingPage({ onDone }: { onDone: () => void }) {
           ))}
         </ol>
 
-        {step === 0 && <StepDetect onNext={() => setStep(1)} />}
+        {step === 0 && (
+          <>
+            <Card className="mb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-slate-900">从另一台电脑迁移配置</div>
+                  <div className="mt-0.5 text-xs text-slate-500">导入 .beaver.zip 完整配置包</div>
+                </div>
+                <Btn
+                  kind="primary"
+                  testId="wizard-migrate-import"
+                  className="h-9!"
+                  onClick={() => setMigrateOpen(true)}
+                >
+                  <Icon name="upload" className="h-4 w-4" />
+                  导入配置包…
+                </Btn>
+              </div>
+            </Card>
+            <StepDetect onNext={() => setStep(1)} />
+          </>
+        )}
         {step === 1 && (
           <StepImport
             onNext={(n) => {
@@ -72,6 +95,12 @@ export function OnboardingPage({ onDone }: { onDone: () => void }) {
           />
         )}
         {step === 2 && <StepSync importedCount={importedCount} onFinish={() => setDone(true)} />}
+
+        <ImportConfigModal
+          open={migrateOpen}
+          onClose={() => setMigrateOpen(false)}
+          onImported={() => setDone(true)}
+        />
 
         {!done && (
           <div className="mt-4 flex items-center justify-between">

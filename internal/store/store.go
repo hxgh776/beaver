@@ -180,9 +180,18 @@ type Settings struct {
 	RegistryBaseURL *string `json:"registryBaseUrl,omitempty"`
 	// HasOnboarded 首启向导标记（M4）；缺失 = 未引导（存量用户以 servers/bindings 非空视作已引导）
 	HasOnboarded *bool `json:"hasOnboarded,omitempty"`
+	// Theme 界面主题：orange（Claude Code 浅橙，默认）/ light（白色）/ dark（黑色）。
+	Theme *string `json:"theme,omitempty"`
+	// AutoCheckUpdate 启动/打开面板时是否自动检查新版本（缺省 true）。
+	AutoCheckUpdate *bool `json:"autoCheckUpdate,omitempty"`
 	// Multica Multica 外部后端的连接设置（VENU-15）。nil = 从未配置。
 	// 身份不在此存（token 仍归 multica CLI profile），只存如何调用 CLI。
 	Multica *MulticaSettings `json:"multica,omitempty"`
+}
+
+// IsValidTheme 校验主题标识合法性。
+func IsValidTheme(t string) bool {
+	return t == "orange" || t == "light" || t == "dark"
 }
 
 // MulticaSettings 面板访问 Multica workspace 的调用配置：
@@ -490,6 +499,9 @@ func DecodeConfig(data []byte) (*Config, error) {
 	case "debug", "info", "warn", "error":
 	default:
 		return nil, fmt.Errorf("config.settings.logLevel 非法: %s", s.LogLevel)
+	}
+	if s.Theme != nil && !IsValidTheme(*s.Theme) {
+		s.Theme = nil // 未知主题静默回落默认，避免阻断配置加载
 	}
 	return cfg, nil
 }

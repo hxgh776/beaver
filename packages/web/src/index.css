@@ -1,13 +1,9 @@
 @import 'tailwindcss';
 
-/* —— 字阶（全站唯一允许的五档，对应 awesome-design-md/claude DESIGN.md 的产品级层级）——
-   20px 页面 h1（衬线 display）· 16px 卡片标题 · 14px 正文/卡内条目名/按钮 · 12px 说明与标签 · 11px 仅徽章。
-   新增样式从这里取档，不要再出现 text-[13px] / text-[15px] 这类游离值。 */
+/* —— 字阶（全站唯一允许的五档）——
+   20px 页面 h1（衬线 display）· 16px 卡片标题 · 14px 正文/卡内条目名/按钮 · 12px 说明与标签 · 11px 仅徽章。 */
 
-/* —— 设计令牌：Claude 风格（暖米色画布 · 珊瑚主色 · 衬线标题 · 深暖色代码面板）——
-   依据 awesome-design-md/design-md/claude/DESIGN.md 重映射整套色阶：
-   slate → 暖灰阶（canvas #faf9f5 → ink #141413），brand → Anthropic 珊瑚 #cc785c，
-   emerald/rose/amber → 语义色 success/warning/error。冷色调（violet）不再使用。 */
+/* —— 默认主题：orange（Claude Code 浅橙色：暖米画布 · 珊瑚主色 · 衬线标题 · 深暖代码面板）—— */
 @theme {
   /* 品牌色：Anthropic 珊瑚（500 主色，600 悬停加深，700 按压态 #a9583e） */
   --color-brand-50: #fbf3ee;
@@ -22,7 +18,7 @@
   --color-brand-900: #6f3c35;
   --color-brand-950: #3f1f1a;
 
-  /* 中性色：暖灰阶（替代冷 slate） */
+  /* 中性色：暖灰阶 */
   --color-slate-50: #faf9f5;
   --color-slate-100: #f2ecdf;
   --color-slate-200: #e6ded1;
@@ -35,7 +31,7 @@
   --color-slate-900: #141413;
   --color-slate-950: #181715;
 
-  /* 语义色：success #5db872 */
+  /* 语义色：success */
   --color-emerald-50: #eef6f0;
   --color-emerald-100: #dcede1;
   --color-emerald-200: #c1e3c9;
@@ -47,7 +43,7 @@
   --color-emerald-800: #307441;
   --color-emerald-900: #296037;
 
-  /* 语义色：error #c64545 */
+  /* 语义色：error */
   --color-rose-50: #f9eded;
   --color-rose-100: #f3dcdc;
   --color-rose-200: #eac2c2;
@@ -59,7 +55,7 @@
   --color-rose-800: #7f2b2b;
   --color-rose-900: #6a2525;
 
-  /* 语义色：warning #d4a017（400 保留琥珀点缀 #e8a55a） */
+  /* 语义色：warning */
   --color-amber-50: #fbf3e0;
   --color-amber-100: #f7e8c4;
   --color-amber-200: #f2d9a2;
@@ -73,17 +69,14 @@
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Microsoft YaHei UI', 'Microsoft YaHei', system-ui, sans-serif;
-  /* 展示层衬线：标题专用（Claude 的 Copernicus 对应的中文衬线近似） */
   --font-display: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', Georgia,
     'Times New Roman', serif;
   --font-mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'SF Mono', Menlo, monospace;
 
-  /* 暖调阴影（spec: 0 1px 3px rgba(20,20,19,0.08) 一族） */
   --shadow-card: 0 1px 2px rgb(64 58 50 / 0.04), 0 1px 3px rgb(64 58 50 / 0.06);
   --shadow-card-hover: 0 2px 4px rgb(64 58 50 / 0.04), 0 12px 28px -8px rgb(64 58 50 / 0.16);
   --shadow-pop: 0 4px 8px -2px rgb(64 58 50 / 0.07), 0 24px 56px -12px rgb(64 58 50 / 0.26);
 
-  /* 不用 both 填充：静止态必须可见，时间线被节流时最坏情况是无动画而非隐形 */
   --animate-fade-in: fade-in 0.2s ease-out;
   --animate-fade-up: fade-up 0.4s cubic-bezier(0.2, 0, 0.2, 1);
   --animate-scale-in: scale-in 0.2s cubic-bezier(0.2, 0, 0.2, 1);
@@ -115,10 +108,132 @@
   }
 }
 
+:root {
+  color-scheme: light;
+}
+
+/* —— 主题二：light（纯净白色：纯白画布 · 极浅冷灰侧栏 · 高对比炭黑主色）—— */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --color-brand-50: #f4f4f5;
+  --color-brand-100: #e4e4e7;
+  --color-brand-200: #d4d4d8;
+  --color-brand-300: #a1a1aa;
+  --color-brand-400: #52525b;
+  --color-brand-500: #18181b;
+  --color-brand-600: #27272a;
+  --color-brand-700: #09090b;
+  --color-brand-800: #18181b;
+  --color-brand-900: #09090b;
+  --color-brand-950: #09090b;
+
+  --color-slate-50: #ffffff;
+  --color-slate-100: #f6f7f9;
+  --color-slate-200: #e5e7eb;
+  --color-slate-300: #d1d5db;
+  --color-slate-400: #9ca3af;
+  --color-slate-500: #6b7280;
+  --color-slate-600: #4b5563;
+  --color-slate-700: #374151;
+  --color-slate-800: #1f2937;
+  --color-slate-900: #09090b;
+  --color-slate-950: #111318;
+
+  --shadow-card: 0 1px 2px rgb(9 9 11 / 0.04), 0 1px 3px rgb(9 9 11 / 0.05);
+  --shadow-card-hover: 0 4px 12px -2px rgb(9 9 11 / 0.08), 0 12px 24px -8px rgb(9 9 11 / 0.12);
+  --shadow-pop: 0 6px 16px -4px rgb(9 9 11 / 0.1), 0 24px 56px -12px rgb(9 9 11 / 0.22);
+}
+
+/* —— 主题三：dark（黑色深色模式：深炭黑画布 · 暖暗卡片 · 柔光珊瑚主色）—— */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-brand-50: #2b1d18;
+  --color-brand-100: #3a241c;
+  --color-brand-200: #593528;
+  --color-brand-300: #874e39;
+  --color-brand-400: #d88e6d;
+  --color-brand-500: #cc785c;
+  --color-brand-600: #db896d;
+  --color-brand-700: #eba48b;
+  --color-brand-800: #f3bfac;
+  --color-brand-900: #f9dcd2;
+  --color-brand-950: #fdf1ec;
+
+  /* 反转中性色阶：50 最暗画布 → 900 最亮文字 */
+  --color-slate-50: #141413;
+  --color-slate-100: #1c1b19;
+  --color-slate-200: #2b2a26;
+  --color-slate-300: #3c3a35;
+  --color-slate-400: #8e8a81;
+  --color-slate-500: #aaa59b;
+  --color-slate-600: #c5c0b5;
+  --color-slate-700: #ddd8ce;
+  --color-slate-800: #ece8df;
+  --color-slate-900: #f6f3ec;
+  --color-slate-950: #0c0c0b;
+
+  /* 语义色暗面映射：深底亮字，保证 WCAG 对比度 */
+  --color-emerald-50: #12261a;
+  --color-emerald-100: #183624;
+  --color-emerald-200: #234e34;
+  --color-emerald-300: #2e6b46;
+  --color-emerald-600: #56c276;
+  --color-emerald-700: #7be099;
+  --color-emerald-800: #9aeab2;
+
+  --color-rose-50: #2b1416;
+  --color-rose-100: #3d1c20;
+  --color-rose-200: #58282d;
+  --color-rose-300: #78363d;
+  --color-rose-600: #e06a6a;
+  --color-rose-700: #f39393;
+  --color-rose-800: #f8b4b4;
+
+  --color-amber-50: #2a2110;
+  --color-amber-100: #3b2e16;
+  --color-amber-200: #57431f;
+  --color-amber-300: #755a29;
+  --color-amber-700: #edc059;
+  --color-amber-800: #f4cf7a;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 1px 3px rgb(0 0 0 / 0.45);
+  --shadow-card-hover: 0 4px 12px -2px rgb(0 0 0 / 0.45), 0 12px 28px -8px rgb(0 0 0 / 0.6);
+  --shadow-pop: 0 8px 20px -4px rgb(0 0 0 / 0.55), 0 24px 60px -12px rgb(0 0 0 / 0.75);
+}
+
+/* 黑色主题下，将原本纯白表面类映射到深暖卡片色 #22211e，同时保护纯白滑块与深色代码面板 */
+:root[data-theme='dark'] .bg-white {
+  background-color: #22211e;
+}
+:root[data-theme='dark'] .toggle-thumb {
+  background-color: #ffffff;
+}
+:root[data-theme='dark'] .bg-slate-950 {
+  background-color: #0b0b0a;
+  color: #e8e4db;
+}
+:root[data-theme='dark'] .bg-slate-950.text-slate-100,
+:root[data-theme='dark'] .bg-slate-950.text-slate-200,
+:root[data-theme='dark'] .bg-slate-950 .text-slate-100,
+:root[data-theme='dark'] .bg-slate-950 .text-slate-200 {
+  color: #e8e4db;
+}
+:root[data-theme='dark'] .bg-slate-950\/30 {
+  background-color: rgb(0 0 0 / 0.62);
+}
+
+/* 切换主题瞬间禁止所有元素异步过渡，避免出现半黑半白撕裂帧 */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
 body {
   font-family: var(--font-sans);
   @apply text-slate-800 antialiased;
-  /* 暖米色画布即留白（spec：cream canvas，不用冷灰/纯白） */
   background: var(--color-slate-50);
 }
 
@@ -126,7 +241,8 @@ body {
   background: var(--color-brand-100);
 }
 
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
   accent-color: var(--color-brand-500);
 }
 

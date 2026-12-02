@@ -35,11 +35,16 @@ func SendError(w http.ResponseWriter, status int, message string, code ...string
 
 // ReadJSONBody 读取请求体为 JSON；空 body 视为 {}（TS readJsonBody 同语义）。
 func ReadJSONBody(r io.Reader) (map[string]any, error) {
-	data, err := io.ReadAll(io.LimitReader(r, maxBodyBytes+1))
+	return ReadJSONBodyLimit(r, maxBodyBytes)
+}
+
+// ReadJSONBodyLimit 读取带自定义上限的 JSON 请求体（如配置迁移包上传）。
+func ReadJSONBodyLimit(r io.Reader, limit int64) (map[string]any, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("读取请求体失败: %w", err)
 	}
-	if len(data) > maxBodyBytes {
+	if int64(len(data)) > limit {
 		return nil, fmt.Errorf("body too large")
 	}
 	if len(data) == 0 {

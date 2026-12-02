@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AnimatePresence, motion } from 'motion/react';
 import { ApiError, api, getToken, setToken } from './api';
-import type { StatusInfo } from './api';
-import { BrandMark, Icon, Spinner, ToastProvider } from './ui';
-import { MotionProvider } from './motion';
+import type { SettingsInfo, StatusInfo, UpdateCheckInfo } from './api';
+import { BrandMark, GitHubIcon, Icon, Spinner, ToastProvider, useToast } from './ui';
+import { MotionProvider, spring, transition } from './motion';
+import { GITHUB_REPO_URL, isThemeId, openExternalUrl, ThemeProvider, THEMES, useTheme } from './theme';
+import { UpdateModal } from './components/UpdateModal';
 import { StatusPage } from './pages/StatusPage';
 import { ServersPage } from './pages/ServersPage';
 import { SyncPage } from './pages/SyncPage';
@@ -21,7 +24,7 @@ const TABS = [
   { key: 'gateway', label: '聚合网关', icon: 'gateway', desc: '多个 MCP Server 聚合为一个端点与访问令牌' },
   { key: 'skills', label: 'Skill 管理', icon: 'skills', desc: '安装 / 启停 / 更新 SKILL.md 技能，分发到 8 个 Agent' },
   { key: 'logs', label: '调用日志', icon: 'logs', desc: '网关调用记录与 MCP Server 输出' },
-  { key: 'settings', label: '设置', icon: 'settings', desc: '端口、开机自启、恢复备份、数据目录与关于' },
+  { key: 'settings', label: '设置', icon: 'settings', desc: '主题、端口、配置迁移、备份与版本更新' },
 ] as const;
 
 export type TabKey = (typeof TABS)[number]['key'];
@@ -34,9 +37,11 @@ function initialTab(): TabKey {
 export default function App() {
   return (
     <MotionProvider>
-      <ToastProvider>
-        <AppShell />
-      </ToastProvider>
+      <ThemeProvider>
+        <ToastProvider>
+          <AppShell />
+        </ToastProvider>
+      </ThemeProvider>
     </MotionProvider>
   );
 }
@@ -44,7 +49,10 @@ export default function App() {
 function AppShell() {
   const [authed, setAuthed] = useState(getToken() !== '');
   const [tab, setTab] = useState<TabKey>(initialTab);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const queryClient = useQueryClient();
+  const toast = useToast();
+  const { syncThemeFromServer } = useTheme();
 
   // 键盘直达：Alt+数字切页；/ 聚焦当前页搜索框（输入控件聚焦时不劫持）
   useEffect(() => {
@@ -95,13 +103,54 @@ function AppShell() {
   const unauthorized = status.error instanceof ApiError && status.error.status === 401;
   const needsGate = authRequired && (!authed || unauthorized);
 
-  // M4 首启向导：settings.hasOnboarded 缺失且注册表为空 → 全新用户见向导；
-  // servers/bindings 非空视作已引导（npm 老用户升级不被绑架）
+  // M4 首启向导：settings.hasOnboarded 缺失且注册表为空 → 全新用户见向导
   const settings = useQuery({
     queryKey: ['settings'],
-    queryFn: () => api.get<{ hasOnboarded: boolean }>('/api/settings'),
+    queryFn: () => api.get<SettingsInfo>('/api/settings'),
     enabled: authed || !authRequired,
   });
+
+  // 首次加载后端配置时同步持久化的主题（例如刚从另一台电脑迁移配置后）
+  const syncedServerTheme = useRef(false);
+  useEffect(() => {
+    const serverTheme = settings.data?.theme;
+    if (!syncedServerTheme.current && isThemeId(serverTheme)) {
+      syncedServerTheme.current = true;
+      syncThemeFromServer(serverTheme);
+    }
+  }, [settings.data?.theme, syncThemeFromServer]);
+
+  const autoCheckUpdate = settings.data?.autoCheckUpdate !== false;
+  const updateCheck = useQuery({
+    queryKey: ['update-check'],
+    queryFn: () => api.get<UpdateCheckInfo>('/api/update/check'),
+    enabled: (authed || !authRequired) && status.isSuccess && autoCheckUpdate,
+    retry: false,
+    staleTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const manualCheckUpdate = useMutation({
+    mutationFn: () => api.get<UpdateCheckInfo>('/api/update/check?force=1'),
+    onSuccess: (res) => {
+      queryClient.setQueryData(['update-check'], res);
+      if (res.hasUpdate) {
+        setUpdateModalOpen(true);
+      } else if (res.noReleaseYet) {
+        toast.ok('GitHub Releases 尚无正式发布');
+      } else {
+        toast.ok(`当前 v${res.currentVersion} 已是最新版本`);
+      }
+    },
+    onError: (e) => toast.err(`检查更新失败：${String(e)}`),
+  });
+
+  const toggleAutoCheck = useMutation({
+    mutationFn: (v: boolean) => api.patch('/api/settings', { autoCheckUpdate: v }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['settings'] }),
+    onError: (e) => toast.err(`保存失败：${String(e)}`),
+  });
+
   const needsOnboarding =
     (authed || !authRequired) &&
     status.data !== undefined &&
@@ -137,13 +186,11 @@ function AppShell() {
 
   if (needsOnboarding) {
     return (
-      <ToastProvider>
-        <OnboardingPage
-          onDone={() => {
-            void queryClient.invalidateQueries();
-          }}
-        />
-      </ToastProvider>
+      <OnboardingPage
+        onDone={() => {
+          void queryClient.invalidateQueries();
+        }}
+      />
     );
   }
 
@@ -163,10 +210,11 @@ function AppShell() {
 
   const gwRunning = status.data?.gateway.running === true;
   const current = TABS.find((t) => t.key === tab) ?? TABS[0];
+  const hasUpdate = updateCheck.data?.hasUpdate === true;
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <aside className="flex w-56 shrink-0 flex-col bg-slate-100">
+      <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200/80 bg-slate-100">
         <div className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 px-5">
           <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#1E1E20] to-[#09090A] ring-1 ring-inset ring-white/10 shadow-sm">
             <BrandMark className="h-6.5 w-6.5 text-white" />
@@ -203,8 +251,9 @@ function AppShell() {
             );
           })}
         </nav>
-        <div className="shrink-0 border-t border-slate-200 p-3">
-          <div className="flex items-center gap-2 rounded-lg bg-slate-200/70 px-3 py-2 text-xs text-slate-500">
+
+        <div className="shrink-0 space-y-2 border-t border-slate-200 p-3">
+          <div className="flex items-center gap-2 rounded-lg bg-slate-200/70 px-3 py-2 text-xs text-slate-600">
             <span className="relative flex h-2 w-2 shrink-0">
               {gwRunning && (
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
@@ -213,14 +262,45 @@ function AppShell() {
             </span>
             网关{gwRunning ? '运行中' : '已停止'}
           </div>
-          <div className="mt-1.5 px-1 text-xs leading-relaxed text-slate-400">
+
+          {hasUpdate && updateCheck.data && (
+            <button
+              type="button"
+              data-testid="sidebar-update-pill"
+              onClick={() => setUpdateModalOpen(true)}
+              className="flex w-full items-center justify-between rounded-lg border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition-colors hover:bg-brand-100"
+            >
+              <span className="flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-brand-500" />
+                新版本 v{updateCheck.data.latestVersion}
+              </span>
+              <span aria-hidden>›</span>
+            </button>
+          )}
+
+          {/* 底栏快捷工具行：主题切换 + GitHub 仓库图标 */}
+          <div className="flex items-center justify-between gap-2">
+            <ThemeQuickMenu />
+            <button
+              type="button"
+              data-testid="sidebar-github"
+              onClick={() => void openExternalUrl(GITHUB_REPO_URL)}
+              title="访问 Beaver GitHub 仓库"
+              aria-label="访问 Beaver GitHub 仓库"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition-colors hover:border-slate-300 hover:text-slate-900"
+            >
+              <GitHubIcon className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="px-1 text-[11px] leading-relaxed text-slate-400">
             <kbd className="rounded border border-slate-300/80 bg-white px-1 py-0.5 font-mono text-slate-500">Alt+1-7</kbd> 切页 ·{' '}
             <kbd className="rounded border border-slate-300/80 bg-white px-1 py-0.5 font-mono text-slate-500">/</kbd> 搜索
           </div>
         </div>
       </aside>
+
       <main className="flex-1 overflow-y-auto">
-        {/* 不做页面级入场动画：初帧时间线被节流的环境（无头截图/后台标签）会停在透明第一帧 */}
         <div className="mx-auto max-w-7xl px-6 py-5">
           <header className="mb-4 flex flex-wrap items-baseline gap-x-3">
             <h1 className="font-display text-xl font-medium tracking-tight text-slate-900">{current.label}</h1>
@@ -232,9 +312,118 @@ function AppShell() {
           {tab === 'gateway' && <GatewayPage onNavigate={switchTab} />}
           {tab === 'skills' && <SkillsPage />}
           {tab === 'logs' && <LogsPage />}
-          {tab === 'settings' && <SettingsPage />}
+          {tab === 'settings' && (
+            <SettingsPage
+              updateCheck={updateCheck.data}
+              checkingUpdate={manualCheckUpdate.isPending}
+              onCheckUpdate={() => manualCheckUpdate.mutate()}
+              onOpenUpdateModal={() => setUpdateModalOpen(true)}
+            />
+          )}
         </div>
       </main>
+
+      <UpdateModal
+        open={updateModalOpen}
+        onClose={() => setUpdateModalOpen(false)}
+        checkData={updateCheck.data}
+        autoCheckUpdate={autoCheckUpdate}
+        onToggleAutoCheck={(v) => toggleAutoCheck.mutate(v)}
+        onRecheck={() => manualCheckUpdate.mutate()}
+        checking={manualCheckUpdate.isPending}
+      />
+    </div>
+  );
+}
+
+/** 侧栏左下角快捷主题切换器：点击向上展开 浅橙 / 白色 / 黑色 3 选 1 菜单 */
+function ThemeQuickMenu() {
+  const { theme, setTheme } = useTheme();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent): void => {
+      if (root.current !== null && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const current = THEMES.find((t) => t.id === theme) ?? THEMES[0];
+
+  return (
+    <div ref={root} className="relative min-w-0 flex-1">
+      <button
+        type="button"
+        data-testid="sidebar-theme-btn"
+        onClick={() => setOpen((v) => !v)}
+        className="flex h-8 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:text-slate-900"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            className="h-3 w-3 shrink-0 rounded-full border border-black/15"
+            style={{ background: current.id === 'orange' ? current.accent : current.canvas }}
+          />
+          <span className="truncate">{current.label}</span>
+        </span>
+        <span className="text-[11px] text-slate-400" aria-hidden>
+          ▾
+        </span>
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            data-testid="sidebar-theme-menu"
+            initial={{ opacity: 0, scale: 0.94, y: 4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 2, transition: transition.menu }}
+            transition={spring.pop}
+            style={{ transformOrigin: 'bottom left' }}
+            className="absolute bottom-full left-0 z-30 mb-1.5 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-pop"
+          >
+            <div className="px-2.5 py-1.5 text-[11px] font-medium text-slate-400">页面主题</div>
+            {THEMES.map((t) => {
+              const active = t.id === theme;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  data-testid={`theme-menu-${t.id}`}
+                  onClick={() => {
+                    setTheme(t.id);
+                    setOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                    active ? 'bg-brand-50 font-medium text-brand-700' : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-black/15"
+                      style={{ background: t.canvas }}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.accent }} />
+                    </span>
+                    <span>{t.label}</span>
+                    <span className="text-[11px] text-slate-400">{t.tag}</span>
+                  </span>
+                  {active && <Icon name="checkPlain" className="h-3.5 w-3.5 text-brand-600" />}
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

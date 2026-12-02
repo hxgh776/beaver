@@ -63,6 +63,8 @@ export interface StatusInfo {
   serverCount: number;
   bindingCount: number;
   groupCount: number;
+  skillCount?: number;
+  customGatewayCount?: number;
   resyncPending: boolean;
   authRequired: boolean;
 }
@@ -297,13 +299,119 @@ export interface SkillCollectionReport {
   failed: Array<{ directory: string; reason: string }>;
 }
 
-// —— 设置页（M4） ——
+// —— 设置页（M4 / v6） ——
 
 export interface SettingsInfo {
   port: number;
   logLevel: string;
   authRequired: boolean;
   hasOnboarded: boolean;
+  theme?: 'orange' | 'light' | 'dark';
+  autoCheckUpdate?: boolean;
+}
+
+// —— 应用内更新升级（v6） ——
+
+export interface UpdateCheckInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  noReleaseYet?: boolean;
+  publishedAt?: string;
+  releaseNotes?: string;
+  releaseUrl: string;
+  assetName?: string;
+  assetSize?: number;
+  checkedAt: string;
+}
+
+export interface UpdateProgress {
+  phase: 'idle' | 'downloading' | 'verifying' | 'ready' | 'applying' | 'error';
+  targetVersion?: string;
+  assetName?: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  speedBps: number;
+  sha256?: string;
+  sha256Verified: boolean;
+  stagedPath?: string;
+  releaseUrl?: string;
+  error?: string;
+}
+
+// —— 配置完整导出与跨机迁移（v6） ——
+
+export interface MigrationSections {
+  servers: boolean;
+  groupsAndBindings: boolean;
+  gateways: boolean;
+  skills: boolean;
+  settings: boolean;
+}
+
+export interface MigrationManifest {
+  schemaVersion: number;
+  appVersion: string;
+  exportedAt: string;
+  sourceOS: string;
+  sourceArch: string;
+  encrypted: boolean;
+  includesSecrets: boolean;
+  sections: MigrationSections;
+}
+
+export interface MigrationExportResult {
+  filename: string;
+  size: number;
+  sha256: string;
+  manifest: MigrationManifest;
+  contentBase64: string;
+}
+
+export interface MigrationSectionDiff {
+  total: number;
+  added: number;
+  conflict: number;
+}
+
+export interface MigrationPreviewReport {
+  needsPassword: boolean;
+  manifest: MigrationManifest;
+  servers: MigrationSectionDiff;
+  groups: MigrationSectionDiff;
+  bindingsCount: number;
+  gateways: MigrationSectionDiff;
+  fullGatewayAgentsCount: number;
+  skills: MigrationSectionDiff;
+  skillFilesCount: number;
+  settings?: {
+    port?: number;
+    logLevel?: string;
+    theme?: 'orange' | 'light' | 'dark';
+    autoCheckUpdate?: boolean;
+  };
+  missingAgents: Array<{ agentType: string; displayName: string }>;
+  foreignPaths: Array<{ serverId: string; serverName: string; path: string }>;
+}
+
+export interface MigrationImportResult {
+  ok: boolean;
+  report: {
+    serversAdded: number;
+    serversUpdated: number;
+    groupsAdded: number;
+    groupsUpdated: number;
+    bindingsAdded: number;
+    gatewaysAdded: number;
+    gatewaysUpdated: number;
+    skillsAdded: number;
+    skillsUpdated: number;
+    settingsApplied: boolean;
+    importedSkillIds: string[];
+  };
+  skillProjected: number;
+  syncError?: string;
 }
 
 export interface AutostartInfo {

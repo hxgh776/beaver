@@ -12,6 +12,13 @@
       rel="stylesheet"
     />
     <title>Beaver</title>
+    <script>
+      (function () {
+        var t = localStorage.getItem('beaver_theme');
+        if (t !== 'orange' && t !== 'light' && t !== 'dark') t = 'orange';
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

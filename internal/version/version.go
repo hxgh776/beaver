@@ -14,5 +14,8 @@ func String() string {
 	return value + " (" + commit + ")"
 }
 
+// Raw 返回不含 commit 的纯语义化版本号（如 "0.2.1"）。
+func Raw() string { return value }
+
 // Commit 返回构建时注入的 commit（未注入时为空）。
 func Commit() string { return commit }

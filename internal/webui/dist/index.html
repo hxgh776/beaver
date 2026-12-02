@@ -12,8 +12,15 @@
       rel="stylesheet"
     />
     <title>Beaver</title>
-    <script type="module" crossorigin src="/assets/index-DiZW26VI.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-dQtyWSyp.css">
+    <script>
+      (function () {
+        var t = localStorage.getItem('beaver_theme');
+        if (t !== 'orange' && t !== 'light' && t !== 'dark') t = 'orange';
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-BE3m-eVN.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-BOzjyuTF.css">
   </head>
   <body>
     <div id="root"></div>

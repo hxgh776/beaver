@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
 	"regexp"
 	"time"
 
@@ -201,18 +200,20 @@ func registerAPIRoutes(rt *Router, d *Daemon) {
 		gw := d.GatewayStatusFn()
 		authRequired := d.Config.Settings.AuthRequired != nil && *d.Config.Settings.AuthRequired
 		SendJSON(ctx.Res, 200, map[string]any{
-			"version":        Version,
-			"commit":         version.Commit(),
-			"uptimeSec":      d.UptimeSec(),
-			"homeDir":        d.Store.HomeDir,
-			"port":           d.ActualPort(),
-			"configuredPort": d.Config.Settings.Port,
-			"gateway":        gw,
-			"serverCount":    len(d.Config.Servers),
-			"bindingCount":   len(d.Config.Bindings),
-			"groupCount":     len(d.Config.Groups),
-			"resyncPending":  d.Config.Settings.TokenRotatedAt != nil,
-			"authRequired":   authRequired,
+			"version":            version.Raw(),
+			"commit":             version.Commit(),
+			"uptimeSec":          d.UptimeSec(),
+			"homeDir":            d.Store.HomeDir,
+			"port":               d.ActualPort(),
+			"configuredPort":     d.Config.Settings.Port,
+			"gateway":            gw,
+			"serverCount":        len(d.Config.Servers),
+			"bindingCount":       len(d.Config.Bindings),
+			"groupCount":         len(d.Config.Groups),
+			"skillCount":         len(d.Config.Skills),
+			"customGatewayCount": len(d.Config.Gateways),
+			"resyncPending":      d.Config.Settings.TokenRotatedAt != nil,
+			"authRequired":       authRequired,
 		})
 	})
 
@@ -688,11 +689,21 @@ func registerAPIRoutes(rt *Router, d *Daemon) {
 
 	// —— 设置 ——
 	rt.Get("/api/settings", func(ctx *RequestContext) {
+		theme := "orange"
+		if d.Config.Settings.Theme != nil && store.IsValidTheme(*d.Config.Settings.Theme) {
+			theme = *d.Config.Settings.Theme
+		}
+		autoCheck := true
+		if d.Config.Settings.AutoCheckUpdate != nil {
+			autoCheck = *d.Config.Settings.AutoCheckUpdate
+		}
 		SendJSON(ctx.Res, 200, map[string]any{
-			"port":         d.Config.Settings.Port,
-			"logLevel":     d.Config.Settings.LogLevel,
-			"authRequired": d.Config.Settings.AuthRequired != nil && *d.Config.Settings.AuthRequired,
-			"hasOnboarded": d.Config.Settings.HasOnboarded != nil && *d.Config.Settings.HasOnboarded,
+			"port":            d.Config.Settings.Port,
+			"logLevel":        d.Config.Settings.LogLevel,
+			"authRequired":    d.Config.Settings.AuthRequired != nil && *d.Config.Settings.AuthRequired,
+			"hasOnboarded":    d.Config.Settings.HasOnboarded != nil && *d.Config.Settings.HasOnboarded,
+			"theme":           theme,
+			"autoCheckUpdate": autoCheck,
 		})
 	})
 
@@ -724,6 +735,22 @@ func registerAPIRoutes(rt *Router, d *Daemon) {
 				SendError(ctx.Res, 400, "日志级别非法")
 				return
 			}
+		}
+		if v, ok := body["theme"]; ok && v != nil {
+			theme, _ := v.(string)
+			if !store.IsValidTheme(theme) {
+				SendError(ctx.Res, 400, "主题非法（仅支持 orange / light / dark）")
+				return
+			}
+			d.Config.Settings.Theme = strPtr(theme)
+		}
+		if v, ok := body["autoCheckUpdate"]; ok && v != nil {
+			b, ok := v.(bool)
+			if !ok {
+				SendError(ctx.Res, 400, "autoCheckUpdate 非法")
+				return
+			}
+			d.Config.Settings.AutoCheckUpdate = boolPtr(b)
 		}
 		if v, ok := body["hasOnboarded"]; ok && v != nil {
 			b, ok := v.(bool)
@@ -827,12 +854,13 @@ func registerAPIRoutes(rt *Router, d *Daemon) {
 	// —— daemon 生命周期（托盘远端模式退出用；token 鉴权由 handle 统一保障） ——
 	rt.Post("/api/daemon/stop", func(ctx *RequestContext) {
 		SendJSON(ctx.Res, 200, map[string]any{"ok": true})
+		exitFn := exitProcess
 		go func() {
 			time.Sleep(200 * time.Millisecond) // 让响应先落盘
 			d.Logger.Info("shutdown requested via /api/daemon/stop")
 			_ = d.Stop()
 			RemovePidFile(PidFilePath(d.Store.HomeDir)) // os.Exit 绕过托盘 onExit，这里自己清
-			os.Exit(0)
+			exitFn(0)
 		}()
 	})
 
@@ -841,6 +869,12 @@ func registerAPIRoutes(rt *Router, d *Daemon) {
 
 	// —— Multica 外部后端（VENU-15：workspace MCP 库与 Skill 库管理） ——
 	registerMulticaRoutes(rt, d)
+
+	// —— 应用内更新升级（v6） ——
+	registerUpdateRoutes(rt, d)
+
+	// —— 配置完整导出与跨机导入迁移（v6） ——
+	registerMigrateRoutes(rt, d)
 }
 
 // registerSkillRoutes skills 全量路由（对齐 TS api.ts 的 skills 段响应形状）。

@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -207,23 +208,54 @@ func registerSettingsRoutes(rt *Router, d *Daemon) {
 		SendJSON(ctx.Res, 200, map[string]any{"ok": true, "file": target})
 	})
 
-	// —— 打开数据目录（explorer / open / xdg-open） ——
-	rt.Post("/api/settings/open-dir", func(ctx *RequestContext) {
-		var err error
-		switch runtime.GOOS {
-		case "windows":
-			err = exec.Command("explorer", d.Store.HomeDir).Start()
-		case "darwin":
-			err = exec.Command("open", d.Store.HomeDir).Start()
-		default:
-			err = exec.Command("xdg-open", d.Store.HomeDir).Start()
-		}
-		if err != nil {
-			SendError(ctx.Res, 500, err.Error())
-			return
-		}
-		SendJSON(ctx.Res, 200, map[string]any{"ok": true})
-	})
+		// —— 打开数据目录（explorer / open / xdg-open） ——
+		rt.Post("/api/settings/open-dir", func(ctx *RequestContext) {
+			var err error
+			switch runtime.GOOS {
+			case "windows":
+				err = exec.Command("explorer", d.Store.HomeDir).Start()
+			case "darwin":
+				err = exec.Command("open", d.Store.HomeDir).Start()
+			default:
+				err = exec.Command("xdg-open", d.Store.HomeDir).Start()
+			}
+			if err != nil {
+				SendError(ctx.Res, 500, err.Error())
+				return
+			}
+			SendJSON(ctx.Res, 200, map[string]any{"ok": true})
+		})
+
+		// —— 在系统默认浏览器打开外部网页（WebView2 桌面窗内跳转 GitHub 仓库 / Release 页用） ——
+		rt.Post("/api/settings/open-url", func(ctx *RequestContext) {
+			body, err := ctx.Body()
+			if err != nil {
+				SendError(ctx.Res, 400, err.Error())
+				return
+			}
+			rawURL, _ := body["url"].(string)
+			parsed, err := url.Parse(strings.TrimSpace(rawURL))
+			if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
+				SendError(ctx.Res, 400, "仅支持合法的 http/https 链接")
+				return
+			}
+			if err := openExternalURL(parsed.String()); err != nil {
+				SendError(ctx.Res, 500, err.Error())
+				return
+			}
+			SendJSON(ctx.Res, 200, map[string]any{"ok": true})
+		})
+	}
+
+func openExternalURL(target string) error {
+	switch runtime.GOOS {
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", target).Start()
+	case "darwin":
+		return exec.Command("open", target).Start()
+	default:
+		return exec.Command("xdg-open", target).Start()
+	}
 }
 
 // homeOverrideOf tray/autostart 场景的自启条目目标（daemon 进程内没有全局 flag，读 env）。

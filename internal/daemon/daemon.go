@@ -22,11 +22,13 @@ import (
 	"github.com/hxgh776/beaver/internal/skills"
 	"github.com/hxgh776/beaver/internal/store"
 	"github.com/hxgh776/beaver/internal/syncengine"
+	"github.com/hxgh776/beaver/internal/updater"
+	"github.com/hxgh776/beaver/internal/version"
 	"github.com/hxgh776/beaver/internal/webui"
 	"github.com/hxgh776/beaver/internal/writeengine"
 )
 
-// Version daemon 版本（与 CLI/package.json 统一）。
+// Version daemon 默认版本号（实际对外优先取 version.Raw()，与 ldflags 注入同步）。
 const Version = "0.2.1"
 
 // GatewayStatus 网关运行态（Port nil = 未运行）。
@@ -85,6 +87,11 @@ type Options struct {
 	SkillsShBase string
 	// SkillsFetchZip 非空 = 覆盖技能仓库 ZIP 下载实现（测试注入内存 ZIP；nil = 真实网络下载）。
 	SkillsFetchZip func(ctx context.Context, url string) ([]byte, error)
+	// UpdaterAPIBase / UpdaterHTTPClient / UpdaterExecPath / UpdaterRestartFn 更新器测试注入桩。
+	UpdaterAPIBase    string
+	UpdaterHTTPClient *http.Client
+	UpdaterExecPath   string
+	UpdaterRestartFn  func(exePath string) error
 }
 
 // Daemon 单进程承载 HTTP 服务与配置内存态。
@@ -100,6 +107,8 @@ type Daemon struct {
 	GatewayStatusFn GatewayStatusHook
 	// Skills 技能管理服务（M2）
 	Skills *skills.Service
+	// Updater 应用内更新升级管理器（v6）
+	Updater *updater.Manager
 	// GatewaySnapshots 上游运行态快照（网关注入）
 	GatewaySnapshots func() any
 	// GatewayTestEndpoint 经网关完整链路测试一个端点（"" = 全量 /mcp，自定义网关传其 ID）；
@@ -173,7 +182,50 @@ func New(opts Options) *Daemon {
 			store.AgentMultica: &multica.SkillLibrarySink{CLI: d.multicaCLIFunc},
 		},
 	})
+	updater.CleanupOldBinary()
+	restartFn := opts.UpdaterRestartFn
+	if restartFn == nil {
+		restartFn = d.defaultRestartAfterUpdate
+	}
+	d.Updater = updater.New(updater.Options{
+		APIBase:        opts.UpdaterAPIBase,
+		CurrentVersion: version.Raw(),
+		HomeDir:        st.HomeDir,
+		HTTPClient:     opts.UpdaterHTTPClient,
+		ExecPath:       opts.UpdaterExecPath,
+		RestartFn:      restartFn,
+	})
 	return d
+}
+
+// exitProcess 进程退出钩子（生产即 os.Exit；单测可替换避免误杀测试进程）。
+var exitProcess = os.Exit
+
+// defaultRestartAfterUpdate 升级替换完成后：延迟拉起新版本 daemon（保留数据目录与端口），并优雅退出当前进程。
+func (d *Daemon) defaultRestartAfterUpdate(exePath string) error {
+	args := []string{}
+	if d.opts.HomeDir != "" {
+		args = append(args, "--home", d.opts.HomeDir)
+	}
+	if d.agentRoot != "" {
+		args = append(args, "--agent-home", d.agentRoot)
+	}
+	if d.opts.Port != nil && *d.opts.Port > 0 {
+		args = append(args, "--port", fmt.Sprint(*d.opts.Port))
+	}
+	args = append(args, "daemon")
+
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		d.Logger.Info("applying update: stopping current daemon and spawning updated binary", map[string]any{"exe": exePath})
+		_ = d.Stop()
+		RemovePidFile(PidFilePath(d.Store.HomeDir))
+		if err := updater.SpawnDetached(exePath, args); err != nil {
+			d.Logger.Error("spawn updated daemon failed", map[string]any{"err": err.Error()})
+		}
+		exitProcess(0)
+	}()
+	return nil
 }
 
 // ActualPort 实际绑定端口（start 后有效）。

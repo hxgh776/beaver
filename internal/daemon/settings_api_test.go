@@ -135,6 +135,10 @@ func TestConfigRollingBackup(t *testing.T) {
 
 // /api/daemon/stop 存在且返回 ok（不真的在测试里退出进程——仅远端模式托盘用）
 func TestDaemonStopRouteShape(t *testing.T) {
+	origExit := exitProcess
+	exitProcess = func(int) {}
+	t.Cleanup(func() { exitProcess = origExit })
+
 	h := newAPIHarness(t)
 	status, data := h.api("POST", "/api/daemon/stop", nil)
 	if status != 200 || data["ok"] != true {
