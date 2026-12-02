@@ -44,7 +44,11 @@ try {
     $full = (& git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0) { throw "无法读取 git commit" }
     $commit = $full.Substring(0, 12)
-    $dirty = (& git status --porcelain | Out-String).Trim()
+    $dirty = (& git status --porcelain --untracked-files=no | Out-String).Trim()
+    # 未跟踪文件默认不影响血脉（如本机自启动脚本）；但 Go 源 / 模块清单 / 嵌入产物会被编译进二进制，必须拒绝
+    $untrackedBuildInputs = (& git status --porcelain --untracked-files=only |
+        Select-String -Pattern '\.(go|mod|sum)$|internal/webui/dist' | Out-String).Trim()
+    if ($untrackedBuildInputs) { throw "存在会影响构建产物的未跟踪文件，请先处理：`n$untrackedBuildInputs" }
 
     $buildRoot = $root
     if (Test-Path (Join-Path $root ".git") -PathType Leaf) {
