@@ -51,8 +51,8 @@ export function StatusPage({ onNavigate }: { onNavigate?: (tab: TabKey) => void 
 
   return (
     <div>
-      {/* 顶部一行指标 */}
-      <div className="mb-4 grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
+      {/* 顶部一行指标：1024px+（含 1264px 桌面默认窗）单行 5 列对齐原型 */}
+      <div className="mb-4 grid grid-cols-2 gap-2.5 lg:grid-cols-5">
         <Kpi label="已运行">{formatUptime(status.data?.uptimeSec ?? 0)}</Kpi>
         <Kpi label="端口">{status.data?.port}</Kpi>
         <Kpi label="MCP Server · 分组 · 绑定">
@@ -62,24 +62,28 @@ export function StatusPage({ onNavigate }: { onNavigate?: (tab: TabKey) => void 
           {detectedCount} / {agentList.length}
         </Kpi>
         <Kpi label="数据目录">
-          <span className="block truncate font-mono text-xs leading-relaxed" title={status.data?.homeDir}>
+          <span className="block truncate font-mono text-xs leading-5" title={status.data?.homeDir}>
             {status.data?.homeDir}
           </span>
         </Kpi>
       </div>
 
-      {/* 运行环境一行 */}
-      <div className="mb-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-card">
-        <span className="mr-1 text-xs text-slate-400">运行环境</span>
+      {/* 运行环境一行：紧凑芯片，用途与版本收进 hover 提示 */}
+      <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5 shadow-card">
+        <span className="mr-1 shrink-0 text-xs text-slate-400">运行环境</span>
         {(environment.data?.tools ?? []).map((t) => (
           <span
             key={t.name}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs shadow-sm"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs ${
+              t.found
+                ? 'border-slate-200 bg-slate-50/70 text-slate-700'
+                : 'border-rose-200 bg-rose-50/60 text-rose-700'
+            }`}
             title={`${t.role}${t.version !== undefined ? ` · ${t.version}` : ''}`}
           >
-            <span className={`h-1.5 w-1.5 rounded-full ${t.found ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-            <span className="font-medium text-slate-700">{t.name}</span>
-            <span className="text-slate-400">{t.found ? t.role : `${t.role} · 缺失`}</span>
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${t.found ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+            <span className="font-medium">{t.name}</span>
+            {!t.found && <span className="text-rose-500">· 缺失</span>}
           </span>
         ))}
       </div>
@@ -97,7 +101,7 @@ export function StatusPage({ onNavigate }: { onNavigate?: (tab: TabKey) => void 
             正在扫描本机 Agent 配置文件…
           </p>
         ) : agentList.length === 0 ? (
-          <p className="text-sm text-slate-400">没有扫描到任何 agent。</p>
+          <p className="text-sm text-slate-400">没有扫描到任何 Agent。</p>
         ) : (
           <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
             {agentList.map((a) => (
