@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-lockup-dark.png" />
-    <img src="docs/brand/logo-lockup.png" alt="Beaver" width="440" />
+    <img src="docs/brand/logo-lockup.png" alt="Beaver" width="260" />
   </picture>
 </p>
 
@@ -10,9 +10,11 @@
 </p>
 
 <p align="center">
-  [![CI](https://github.com/hxgh776/beaver/actions/workflows/ci.yml/badge.svg)](https://github.com/hxgh776/beaver/actions/workflows/ci.yml)
-  ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue)
-  ![License](https://img.shields.io/badge/license-MIT-green)
+  <a href="https://github.com/hxgh776/beaver/actions/workflows/ci.yml">
+    <img src="https://github.com/hxgh776/beaver/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue" alt="Platform" />
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="License" />
 </p>
 
 ---
