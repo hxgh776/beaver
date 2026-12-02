@@ -2,7 +2,7 @@
 package version
 
 var (
-	value  = "0.2.2"
+	value  = "0.2.3"
 	commit = ""
 )
 

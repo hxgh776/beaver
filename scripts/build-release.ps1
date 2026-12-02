@@ -17,7 +17,7 @@
 # .git 目录；git worktree 里 .git 是文件，此时 -buildvcs=true 不报错却产不出 vcs 信息。
 # 所以在 worktree 里运行时，脚本把 HEAD 导出到临时普通克隆中构建（要求改动已全部提交）。
 param(
-    [string]$Version = "0.2.2",
+    [string]$Version = "0.2.3",
     [switch]$Zip
 )
 
