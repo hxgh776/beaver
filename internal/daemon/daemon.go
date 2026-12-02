@@ -201,23 +201,15 @@ func New(opts Options) *Daemon {
 // exitProcess 进程退出钩子（生产即 os.Exit；单测可替换避免误杀测试进程）。
 var exitProcess = os.Exit
 
-// defaultRestartAfterUpdate 升级替换完成后：延迟拉起新版本 daemon（保留数据目录与端口），并优雅退出当前进程。
+// defaultRestartAfterUpdate 升级替换完成后：延迟拉起新版本进程并优雅退出当前进程。
+// 启动参数原样重放当前进程的命令行——托盘场景（beaver 无参数）升级后托盘和面板自动回归，
+// daemon 场景回 daemon；自行拼 --home/--port 再补 daemon 会把托盘场景降级成裸 daemon。
 func (d *Daemon) defaultRestartAfterUpdate(exePath string) error {
-	args := []string{}
-	if d.opts.HomeDir != "" {
-		args = append(args, "--home", d.opts.HomeDir)
-	}
-	if d.agentRoot != "" {
-		args = append(args, "--agent-home", d.agentRoot)
-	}
-	if d.opts.Port != nil && *d.opts.Port > 0 {
-		args = append(args, "--port", fmt.Sprint(*d.opts.Port))
-	}
-	args = append(args, "daemon")
+	args := os.Args[1:]
 
 	go func() {
 		time.Sleep(300 * time.Millisecond)
-		d.Logger.Info("applying update: stopping current daemon and spawning updated binary", map[string]any{"exe": exePath})
+		d.Logger.Info("applying update: stopping current daemon and spawning updated binary", map[string]any{"exe": exePath, "args": args})
 		_ = d.Stop()
 		RemovePidFile(PidFilePath(d.Store.HomeDir))
 		if err := updater.SpawnDetached(exePath, args); err != nil {
