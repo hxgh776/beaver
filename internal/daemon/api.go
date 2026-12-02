@@ -867,6 +867,9 @@ func registerAPIRoutes(rt *Router, d *Daemon) {
 	// —— Skill 管理（S2，吸收自 cc-switch 的防御性设计；服务在 internal/skills） ——
 	registerSkillRoutes(rt, d)
 
+	// —— 内置「beaver 管理」技能（教本机 Agent 用 CLI 维护配置） ——
+	registerAdminSkillRoutes(rt, d)
+
 	// —— Multica 外部后端（VENU-15：workspace MCP 库与 Skill 库管理） ——
 	registerMulticaRoutes(rt, d)
 

@@ -54,6 +54,11 @@ func run(argv []string) int {
 	}
 	var err error
 	holdOnFailure := false
+	// 管理类子命令允许 api() 在 daemon 未运行时自动拉起（见 autoStartAllowed）。
+	switch args[0] {
+	case "servers", "mcp", "agents", "skill", "admin-skill", "sync", "import", "gateway", "open":
+		autoStartAllowed = true
+	}
 	switch args[0] {
 	case "daemon", "__panel", "tray":
 		// 脱离终端的常驻进程不挂控制台：`beaver start` / `open` 从终端拉起它们时若挂上
@@ -85,8 +90,14 @@ func run(argv []string) int {
 		err = cmdPanel() // 内部子命令：分离式原生面板窗口进程
 	case "servers":
 		err = cmdServers(args[1:])
+	case "mcp":
+		err = cmdMcp(args[1:])
 	case "agents":
-		err = cmdAgents()
+		err = cmdAgents(args[1:])
+	case "skill":
+		err = cmdSkill(args[1:])
+	case "admin-skill":
+		err = cmdAdminSkill(args[1:])
 	case "import":
 		err = cmdImport(args[1:])
 	case "sync":
@@ -140,8 +151,14 @@ func usage() {
   stop               停止 daemon
   status             查看 daemon 状态
   token [--reset]     打印当前访问令牌；--reset 生成新令牌并关闭令牌门（被锁在外面时用）
-  servers list|add   MCP server 注册表
-  agents             查看探测到的 agent
+  servers list|add   MCP server 注册表（list 支持 --json）
+  mcp list|add|remove|bind|unbind
+                     MCP Server 管理与分发（remove 需 --confirm；bind/unbind 后要 beaver sync）
+  skill list|search|install|create|enable|disable|update|check-updates|uninstall
+                     Skill 管理（uninstall 需 --confirm；安装与启停即时生效，无需 sync）
+  admin-skill status|install
+                     安装/查看「beaver 管理」技能——装到 Agent 后它们就会用上面这些命令维护 beaver
+  agents [--json]    查看探测到的 agent
   import [--all]     从现有 agent 配置导入 server 定义
   sync [--dry-run]   把注册表分发到各 agent
   gateway status|start|stop   MCP 网关
@@ -195,8 +212,23 @@ func extractGlobalFlags(args []string) []string {
 
 func newStore() *store.Store { return store.NewStore(homeOverride) }
 
-// api 请求本机 daemon REST API；daemon 不在线时报错退出。
+// autoStartAllowed 管理类子命令在 daemon 未运行时自动拉起一次（Agent 无人值守场景
+// 少一步手动 beaver start）；status / stop / token 等命令保持原语义。
+var autoStartAllowed = false
+
+// api 请求本机 daemon REST API；daemon 不在线且本命令允许时自动拉起一次并重试。
 func api(method, pathname string, body any) (int, map[string]any, error) {
+	status, data, err := apiOnce(method, pathname, body)
+	if err == nil || !autoStartAllowed || !strings.Contains(err.Error(), "daemon 未运行") {
+		return status, data, err
+	}
+	if startErr := cmdStart(); startErr != nil {
+		return status, data, err
+	}
+	return apiOnce(method, pathname, body)
+}
+
+func apiOnce(method, pathname string, body any) (int, map[string]any, error) {
 	s := newStore()
 	config, err := s.Load()
 	if err != nil {
@@ -402,9 +434,18 @@ func cmdServers(args []string) error {
 	}
 	switch sub {
 	case "list":
+		fs := flag.NewFlagSet("servers list", flag.ContinueOnError)
+		jsonOut := fs.Bool("json", false, "输出原始 JSON")
+		fs.SetOutput(os.Stderr)
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
 		_, data, err := api("GET", "/api/servers", nil)
 		if err != nil {
 			return err
+		}
+		if *jsonOut {
+			return printJSON(data)
 		}
 		servers, _ := data["servers"].([]any)
 		if len(servers) == 0 {
@@ -464,10 +505,19 @@ func cmdServers(args []string) error {
 	}
 }
 
-func cmdAgents() error {
+func cmdAgents(argv []string) error {
+	fs := flag.NewFlagSet("agents", flag.ContinueOnError)
+	jsonOut := fs.Bool("json", false, "输出原始 JSON")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(argv); err != nil {
+		return err
+	}
 	_, data, err := api("GET", "/api/agents?refresh=1", nil)
 	if err != nil {
 		return err
+	}
+	if *jsonOut {
+		return printJSON(data)
 	}
 	agents, _ := data["agents"].([]any)
 	for _, raw := range agents {

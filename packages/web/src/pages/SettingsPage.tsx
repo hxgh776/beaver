@@ -103,6 +103,21 @@ export function SettingsPage(props: {
     onError: (e) => toast.err(`打开失败：${String(e)}`),
   });
 
+  // —— Agent 管理技能（教本机 Agent 用 beaver CLI 维护配置） ——
+  const adminSkill = useQuery({
+    queryKey: ['admin-skill'],
+    queryFn: () => api.get<{ installed: boolean; description?: string }>('/api/admin-skill'),
+  });
+  const installAdminSkill = useMutation({
+    mutationFn: () => api.post('/api/admin-skill/install', {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['admin-skill'] });
+      void queryClient.invalidateQueries({ queryKey: ['skills'] });
+      toast.ok('已安装/更新管理技能，并启用到全部支持的 Agent');
+    },
+    onError: (e) => toast.err(`安装失败：${String(e)}`),
+  });
+
   const s = settings.data;
   const st = status.data;
   const currentThemeMeta = THEMES.find((t) => t.id === theme) ?? THEMES[0];
@@ -228,6 +243,37 @@ export function SettingsPage(props: {
               </div>
               <Btn className="h-9! w-24! px-0!" onClick={() => openDir.mutate()}>
                 打开目录
+              </Btn>
+            </div>
+          </div>
+
+          <div>
+            <span className={fieldLabelCls}>Agent 管理技能</span>
+            <div className="flex items-center gap-2">
+              <div
+                title="安装后，本机 Agent 就能用 beaver 命令维护配置（新增 MCP、装 Skill、分发、同步）"
+                className="flex h-9 min-w-0 flex-1 items-center rounded-lg border border-slate-200 bg-slate-50/60 px-3"
+              >
+                {adminSkill.data?.installed ? (
+                  <span className="truncate text-sm text-slate-700">
+                    已安装
+                    {adminSkill.data.description ? (
+                      <span className="text-slate-400"> · {adminSkill.data.description}</span>
+                    ) : null}
+                  </span>
+                ) : (
+                  <span className="truncate text-sm text-slate-400">
+                    未安装——装了它，本机 Agent 就能用 beaver 命令维护配置
+                  </span>
+                )}
+              </div>
+              <Btn
+                className="h-9! w-24! px-0!"
+                testId="settings-admin-skill"
+                disabled={installAdminSkill.isPending}
+                onClick={() => installAdminSkill.mutate()}
+              >
+                {adminSkill.data?.installed ? '更新内容' : '安装'}
               </Btn>
             </div>
           </div>
