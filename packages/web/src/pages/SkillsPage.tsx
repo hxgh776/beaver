@@ -372,6 +372,34 @@ export function SkillsPage() {
       setRepoBusy(false);
     }
   };
+
+  // 仓库级分发：把每个 Agent 的目标启用状态应用到整仓全部技能（只动与现状不一致的投影）
+  const applyRepoDist = async (g: SkillRepoGroup, targets: Array<{ agentType: string; enabled: boolean }>): Promise<void> => {
+    setRepoBusy(true);
+    let on = 0;
+    let off = 0;
+    const preserved: string[] = [];
+    try {
+      for (const s of g.skills) {
+        for (const t of targets) {
+          const cur = s.targets.find((x) => x.agentType === t.agentType);
+          if (!cur || cur.enabled === t.enabled) continue;
+          const res = await api.post<{ preserved?: string }>(`/api/skills/${s.id}/toggle`, { agentType: t.agentType, enabled: t.enabled });
+          if (res.preserved) preserved.push(`${res.preserved}（${s.name} · ${SKILL_AGENT_LABEL[t.agentType] ?? t.agentType}）`);
+          if (t.enabled) on++;
+          else off++;
+        }
+      }
+      if (on + off === 0) toast.ok('整仓分发状态已与所选一致，无需变更');
+      else toast.ok(`已按仓库应用分发：启用 ${on} 项、停用 ${off} 项`);
+      if (preserved.length > 0) toast.err(`这些目标目录被修改过，为保护用户内容未删除：${preserved.join('、')}`);
+      invalidate();
+    } catch (e) {
+      toast.err(String((e as Error).message));
+    } finally {
+      setRepoBusy(false);
+    }
+  };
   const uninstallRepo = async (g: SkillRepoGroup): Promise<void> => {
     setRepoBusy(true);
     try {
@@ -552,6 +580,7 @@ export function SkillsPage() {
                 updatePending={update.isPending}
                 clawhubBusy={installClawHub.isPending}
                 onUpdateAll={(gg) => void updateRepo(gg)}
+                onApplyDist={(gg, targets) => void applyRepoDist(gg, targets)}
                 onUninstallAll={(gg) => setRepoRemoving(gg)}
                 onToggle={(id, agentType, enabled) => toggle.mutate({ id, agentType, enabled })}
                 onToggleAll={(id, enabled, agentTypes) => toggleAll.mutate({ id, enabled, agentTypes })}
@@ -655,6 +684,7 @@ function RepoGroupSection(props: {
   updatePending: boolean;
   clawhubBusy: boolean;
   onUpdateAll: (g: SkillRepoGroup) => void;
+  onApplyDist: (g: SkillRepoGroup, targets: Array<{ agentType: string; enabled: boolean }>) => void;
   onUninstallAll: (g: SkillRepoGroup) => void;
   onToggle: (id: string, agentType: string, enabled: boolean) => void;
   onToggleAll: (id: string, enabled: boolean, agentTypes: string[]) => void;
@@ -665,6 +695,7 @@ function RepoGroupSection(props: {
   const { group } = props;
   // 整仓（仓库来源）分组默认收起；本地 / 其他默认展开
   const [expanded, setExpanded] = useState(group.repo === '');
+  const [distOpen, setDistOpen] = useState(false);
   const enabledCount = group.skills.filter((s) => s.targets.some((t) => t.enabled)).length;
   const updatable = group.skills.filter((s) => s.repoOwner !== undefined || s.clawHubSlug !== undefined).length;
   const testId = groupTestId(group);
@@ -689,6 +720,16 @@ function RepoGroupSection(props: {
           已分发 {enabledCount}/{group.skillCount}
         </span>
         <div className="ml-auto flex items-center gap-3">
+          <button
+            type="button"
+            data-testid={`${testId}-dist`}
+            disabled={props.busy}
+            title="勾选 Agent，整仓统一应用分发"
+            onClick={() => setDistOpen(true)}
+            className="text-xs font-medium text-slate-500 transition-colors hover:text-brand-600 disabled:pointer-events-none disabled:opacity-40"
+          >
+            分发
+          </button>
           {group.repo !== '' && updatable > 0 && (
             <button
               type="button"
@@ -750,7 +791,83 @@ function RepoGroupSection(props: {
           </motion.div>
         )}
       </AnimatePresence>
+      {distOpen && (
+        <RepoDistDialog
+          group={group}
+          busy={props.busy}
+          onClose={() => setDistOpen(false)}
+          onApply={(targets) => {
+            setDistOpen(false);
+            props.onApplyDist(group, targets);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+// —— 仓库级分发弹窗：勾选 Agent，确认后整仓每个技能按所选应用 ——
+
+function RepoDistDialog(props: {
+  group: SkillRepoGroup;
+  busy: boolean;
+  onClose: () => void;
+  onApply: (targets: Array<{ agentType: string; enabled: boolean }>) => void;
+}) {
+  const { group } = props;
+  const agentTypes = [...new Set(group.skills.flatMap((s) => s.targets.map((t) => t.agentType)))];
+  // 勾选初值：该 Agent 在整仓全部技能上都已启用才算勾上；部分启用不勾（应用后会被补齐/停用到一致）
+  const [checked, setChecked] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    for (const at of agentTypes) {
+      const support = group.skills.filter((s) => s.targets.some((t) => t.agentType === at));
+      init[at] = support.length > 0 && support.every((s) => s.targets.find((t) => t.agentType === at)?.enabled === true);
+    }
+    return init;
+  });
+  return (
+    <Modal
+      title={`分发「${groupLabel(group)}」到 Agent`}
+      onClose={props.onClose}
+      footer={
+        <>
+          <Btn onClick={props.onClose}>取消</Btn>
+          <Btn
+            kind="primary"
+            testId="repo-dist-apply"
+            disabled={props.busy}
+            onClick={() => props.onApply(agentTypes.map((at) => ({ agentType: at, enabled: checked[at] === true })))}
+          >
+            应用到整仓（{group.skillCount} 个技能）
+          </Btn>
+        </>
+      }
+    >
+      <p className="mb-2 text-xs text-slate-400">勾选 = 整仓每个技能都分发到该 Agent；取消勾选 = 整仓停用。</p>
+      <div className="flex flex-col gap-0.5">
+        {agentTypes.map((at) => {
+          const support = group.skills.filter((s) => s.targets.some((t) => t.agentType === at));
+          const enabled = support.filter((s) => s.targets.find((t) => t.agentType === at)?.enabled === true).length;
+          const partial = enabled > 0 && enabled < support.length;
+          return (
+            <label key={at} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-sm transition-colors hover:bg-slate-50">
+              <input
+                type="checkbox"
+                className="h-4 w-4"
+                data-testid={`repo-dist-${at}`}
+                checked={checked[at] === true}
+                onChange={(e) => setChecked((p) => ({ ...p, [at]: e.target.checked }))}
+              />
+              <span className="text-slate-700">{SKILL_AGENT_LABEL[at] ?? at}</span>
+              {partial && <Badge tone="amber">部分</Badge>}
+              <span className="ml-auto text-xs tabular-nums text-slate-400">
+                {enabled}/{support.length}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </Modal>
   );
 }
 
