@@ -7,6 +7,7 @@ import { chromium } from '@playwright/test';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const jobs = [
   { svg: 'docs/brand/logo-mark.svg', out: 'docs/brand/logo-mark-512.png', size: 512 },
+  { svg: 'docs/brand/logo-mark.svg', out: 'internal/desktop/assets/tray-icon.png', size: 512 },
   { svg: 'docs/brand/logo-mark.svg', out: 'packages/web/public/apple-touch-icon.png', size: 180 },
   { svg: 'docs/brand/logo-lockup.svg', out: 'docs/brand/logo-lockup.png', size: 920, ratio: 96 / 460 },
   { svg: 'docs/brand/logo-lockup-dark.svg', out: 'docs/brand/logo-lockup-dark.png', size: 920, ratio: 96 / 460 },

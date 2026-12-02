@@ -33,8 +33,8 @@ export function OnboardingPage({ onDone }: { onDone: () => void }) {
     <div className="flex min-h-screen items-start justify-center bg-slate-100 p-6">
       <div className="w-full max-w-3xl">
         <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-lg shadow-brand-500/25">
-            <BrandMark className="h-6 w-6 text-white" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-b from-[#1E1E20] to-[#09090A] ring-1 ring-inset ring-white/10 shadow-md">
+            <BrandMark className="h-7 w-7 text-white" />
           </div>
           <div>
             <h1 className="font-display text-lg font-medium tracking-tight text-slate-900">欢迎使用 Beaver</h1>
@@ -395,8 +395,8 @@ function DonePanel({ onEnter, finishing }: { onEnter: () => void; finishing: boo
     <div className="flex min-h-screen items-start justify-center bg-slate-100 p-6">
       <div className="w-full max-w-3xl">
         <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-brand-400 to-brand-600 shadow-lg shadow-brand-500/25">
-            <BrandMark className="h-6 w-6 text-white" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-b from-[#1E1E20] to-[#09090A] ring-1 ring-inset ring-white/10 shadow-md">
+            <BrandMark className="h-7 w-7 text-white" />
           </div>
           <div>
             <h1 className="font-display text-lg font-medium tracking-tight text-slate-900">接入完成</h1>

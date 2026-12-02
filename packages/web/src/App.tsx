@@ -168,8 +168,8 @@ function AppShell() {
     <div className="flex h-screen overflow-hidden">
       <aside className="flex w-56 shrink-0 flex-col bg-slate-100">
         <div className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 px-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-500">
-            <BrandMark className="h-5.5 w-5.5 text-white" />
+          <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-gradient-to-b from-[#1E1E20] to-[#09090A] ring-1 ring-inset ring-white/10 shadow-sm">
+            <BrandMark className="h-6.5 w-6.5 text-white" />
           </div>
           <div className="leading-tight">
             <div className="text-sm font-semibold text-slate-900">Beaver</div>
@@ -255,8 +255,8 @@ function TokenGate({ onOk }: { onOk: () => void }) {
     <div className="flex min-h-screen items-center justify-center bg-slate-100">
       <div className="w-96 animate-scale-in rounded-2xl bg-white p-8 shadow-pop">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-500">
-            <BrandMark className="h-6 w-6 text-white" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-b from-[#1E1E20] to-[#09090A] ring-1 ring-inset ring-white/10 shadow-sm">
+            <BrandMark className="h-7 w-7 text-white" />
           </div>
           <div>
             <h1 className="font-display text-lg font-medium tracking-tight text-slate-900">Beaver</h1>

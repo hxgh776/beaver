@@ -1,24 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64" role="img" aria-label="Beaver">
   <!--
-    Beaver mark v3「坝上河狸」
-    设计语言：扁平几何 + Anthropic 珊瑚色系（brand-500 #CC785C / canvas #FAF9F5）。
-    构成：拱形头 + 双耳 + 负空间眼点，下方网纹横带既是河狸的桨状扁尾也是坝体（One dam）。
-    网纹（对角线纹理）是唯一装饰元素，去掉一切渐变 / 高光 / 卡通细节。
+    Beaver mark v5「几何切缝小写 b」
+    设计语言：纯黑微渐变圆角容器（#1E1E20→#09090A）+ 纯白 #FFFFFF 几何小写 b。
+    精密几何：圆环外径 15.5、内径 6.9（环宽 8.6 与左立柱严格等宽）；
+    立柱顶/底平行 26° 斜切，与圆环开口形成等宽 3.4px 负空间光缝，大小尺寸均保持极高锐度。
   -->
-  <rect width="64" height="64" rx="14.5" fill="#CC785C"/>
-  <path d="M17 50 V30.5 a15 15 0 0 1 30 0 V50 a3 3 0 0 1 -3 3 H20 a3 3 0 0 1 -3 -3 Z" fill="#FAF9F5"/>
-  <circle cx="18.5" cy="14.5" r="4.6" fill="#FAF9F5"/>
-  <circle cx="45.5" cy="14.5" r="4.6" fill="#FAF9F5"/>
-  <circle cx="24.5" cy="32" r="2.5" fill="#CC785C"/>
-  <circle cx="39.5" cy="32" r="2.5" fill="#CC785C"/>
-  <rect x="7" y="43" width="50" height="12" rx="6" fill="#FAF9F5" stroke="#CC785C" stroke-width="2.6"/>
-  <g stroke="#CC785C" stroke-width="2" stroke-linecap="round">
-    <line x1="14" y1="44.6" x2="11.5" y2="53.4"/>
-    <line x1="21" y1="44.6" x2="18.5" y2="53.4"/>
-    <line x1="28" y1="44.6" x2="25.5" y2="53.4"/>
-    <line x1="35" y1="44.6" x2="32.5" y2="53.4"/>
-    <line x1="42" y1="44.6" x2="39.5" y2="53.4"/>
-    <line x1="49" y1="44.6" x2="46.5" y2="53.4"/>
-    <line x1="56" y1="44.6" x2="53.5" y2="53.4"/>
+  <defs>
+    <linearGradient id="beaver-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E1E20"/>
+      <stop offset="100%" stop-color="#09090A"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="63" height="63" rx="15" fill="url(#beaver-bg)" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+  <g fill="#FFFFFF">
+    <!-- 左立柱：顶底平行 26° 斜切，宽度 8.6 -->
+    <path d="M17.5 14.5 L26.1 10.3 V27.6 L17.5 31.8 Z"/>
+    <!-- 几何圆环：外径 15.5 / 内径 6.9，左缘切线连续，与立柱间留 3.4px 均匀负空间 -->
+    <path d="M17.5 35.6 L26.1 31.4 V37.5 A6.9 6.9 0 1 0 29.5 31.55 V22.4 A15.5 15.5 0 1 1 17.5 37.5 Z"/>
   </g>
 </svg>

@@ -9,11 +9,14 @@ import fs from 'node:fs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const brand = path.resolve(here, '../docs/brand');
 const webPublic = path.resolve(here, '../packages/web/public');
+const desktopAssets = path.resolve(here, '../internal/desktop/assets');
 fs.mkdirSync(webPublic, { recursive: true });
+fs.mkdirSync(desktopAssets, { recursive: true });
 
 const targets = [
   // [svg, outPng, width, height, transparent, deviceScaleFactor]
   ['logo-mark.svg', path.join(brand, 'logo-mark-512.png'), 512, 512, true, 1],
+  ['logo-mark.svg', path.join(desktopAssets, 'tray-icon.png'), 512, 512, true, 1],
   ['logo-mark.svg', path.join(webPublic, 'apple-touch-icon.png'), 180, 180, true, 1],
   ['logo-lockup.svg', path.join(brand, 'logo-lockup.png'), 460, 96, true, 2],
   ['logo-lockup-dark.svg', path.join(brand, 'logo-lockup-dark.png'), 460, 96, true, 2],

@@ -657,20 +657,13 @@ export function formatLocalDateTime(iso: string): string {
   return d.toLocaleString('zh-CN', { hour12: false });
 }
 
-/** 品牌 Logo「坝上河狸」：拱头 + 双耳 + 网纹坝带（扁尾即坝体），颜色跟随 currentColor；
- *  眼睛用 even-odd 打孔透出底色，坝带为实底（小尺寸下网纹会糊掉） */
+/** 品牌 Logo「几何切缝小写 b」：等宽几何圆环 + 26° 平行斜切立柱，颜色跟随 currentColor。 */
 export function BrandMark({ className = 'h-5 w-5' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+    <svg viewBox="8 7 48 50" fill="none" className={className} aria-hidden="true">
       <g fill="currentColor">
-        <path
-          fillRule="evenodd"
-          clipRule="evenodd"
-          d="M17 50 V30.5 a15 15 0 0 1 30 0 V50 a3 3 0 0 1 -3 3 H20 a3 3 0 0 1 -3 -3 Z M24.5 32 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 Z M39.5 32 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 Z"
-        />
-        <circle cx="18.5" cy="14.5" r="4.6" />
-        <circle cx="45.5" cy="14.5" r="4.6" />
-        <rect x="7" y="43" width="50" height="12" rx="6" />
+        <path d="M17.5 14.5 L26.1 10.3 V27.6 L17.5 31.8 Z" />
+        <path d="M17.5 35.6 L26.1 31.4 V37.5 A6.9 6.9 0 1 0 29.5 31.55 V22.4 A15.5 15.5 0 1 1 17.5 37.5 Z" />
       </g>
     </svg>
   );
