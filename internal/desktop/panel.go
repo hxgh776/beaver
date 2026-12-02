@@ -10,10 +10,14 @@ package desktop
 // 子进程退出，托盘 / CLI 立即返回，不会残留 WebView2 宿主或阻塞 daemon。
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/hxgh776/beaver/internal/store"
 )
 
 // PanelTitle 原生面板窗口标题。跨进程聚焦（FindWindow）按它匹配，改动需同步。
@@ -28,6 +32,9 @@ type PanelSpec struct {
 	Height    int
 	MinWidth  int
 	MinHeight int
+	// AuthToken 原生壳自动登录用的访问令牌（从同一数据目录的 config.json 读出）。
+	// 空串 = 不注入。仅原生 WebView2 壳使用；浏览器回退窗口不享受，必须过令牌门。
+	AuthToken string
 }
 
 func defaultPanelSpec(base, homeDir string) PanelSpec {
@@ -40,6 +47,44 @@ func defaultPanelSpec(base, homeDir string) PanelSpec {
 		MinWidth:  1000,
 		MinHeight: 640,
 	}
+}
+
+// withLocalAuth 从数据目录读出当前访问令牌，供原生面板壳自动进入。
+// 面板窗口进程与 daemon 是同一个 exe、同一份 config.json，用户刚开启访问令牌后
+// 不应该被自己锁在门外、再去找一串 48 位随机串手输。读不到就保持为空（照常走令牌门）。
+func (s PanelSpec) withLocalAuth() PanelSpec {
+	cfg, err := store.NewStore(s.HomeDir).Load()
+	if err != nil {
+		appendPanelLog(s.HomeDir, "读取本地访问令牌失败，面板将显示令牌门: %v", err)
+		return s
+	}
+	s.AuthToken = cfg.Settings.Token
+	return s
+}
+
+// authInitScript 返回在每个页面文档创建时、页面脚本之前执行的脚本：把令牌写进
+// 面板前端约定的 localStorage 键。用 JSON 编码嵌入，令牌内容不会被引号或反斜杠打断。
+//
+// 只在 localStorage 里还没有令牌时写入（getItem 返回 null），不覆盖已有值：
+// 注入的是窗口启动那一刻的快照，而面板内可以轮换令牌——若每次刷新都拿旧快照覆盖，
+// 轮换后的面板下次加载就会被自己锁在门外。面板自己存错的令牌由用户在令牌门里改。
+// 只对 daemon 自己的源生效，不去碰错误页（file://）等其他源的存储。
+func (s PanelSpec) authInitScript() string {
+	if s.AuthToken == "" {
+		return ""
+	}
+	guard := "true"
+	if u, err := url.Parse(s.BaseURL); err == nil && u.Scheme != "" && u.Host != "" {
+		guard = "location.origin===" + jsString(u.Scheme+"://"+u.Host)
+	}
+	// 包成函数：顶层 return 在注入脚本里不合法
+	return "(function(){if(!" + guard + ")return;try{if(localStorage.getItem('beaver_token')===null)" +
+		"localStorage.setItem('beaver_token'," + jsString(s.AuthToken) + ")}catch(e){}})()"
+}
+
+func jsString(v string) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 // dataDir WebView2 用户数据目录：放在 beaver 数据目录下，不污染 exe 所在目录

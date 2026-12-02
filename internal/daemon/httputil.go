@@ -67,3 +67,18 @@ func CheckToken(r *http.Request, expectedToken string, query url.Values) bool {
 	}
 	return query.Get("token") == expectedToken && expectedToken != ""
 }
+
+// isLocalOnlyRequest 判断请求是否只可能来自本机面板自身或本机进程：
+//   - 浏览器会带 Sec-Fetch-Site；面板页面自己发的请求是 same-origin，地址栏直接打开是 none。
+//     其余取值（cross-site / same-site）意味着别的网站在借用户的浏览器发请求，拒绝。
+//   - 不带 Sec-Fetch-Site 的是非浏览器客户端（CLI、托盘、curl），本机进程，放行。
+//
+// 注意这是「浏览器 CSRF 防线」而不是鉴权：它能守住的是恶意网页，守不住本机进程——
+// 本机进程本来就能读 config.json，不需要这个接口。
+func isLocalOnlyRequest(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "none", "same-origin":
+		return true
+	}
+	return false
+}

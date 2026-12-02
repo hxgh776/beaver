@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -75,6 +77,8 @@ func run(argv []string) int {
 		err = cmdStop()
 	case "status":
 		err = cmdStatus()
+	case "token":
+		err = cmdToken(args[1:])
 	case "daemon":
 		err = runDaemon() // 内部子命令：分离式后台进程入口
 	case "__panel":
@@ -135,6 +139,7 @@ func usage() {
   start              启动 daemon（分离式后台进程）
   stop               停止 daemon
   status             查看 daemon 状态
+  token [--reset]     打印当前访问令牌；--reset 生成新令牌并关闭令牌门（被锁在外面时用）
   servers list|add   MCP server 注册表
   agents             查看探测到的 agent
   import [--all]     从现有 agent 配置导入 server 定义
@@ -299,12 +304,65 @@ func cmdStatus() error {
 	if err != nil {
 		return err
 	}
-	if status != http.StatusOK {
-		return fmt.Errorf("status %d", status)
+	if status != http.StatusUnauthorized {
+		if status != http.StatusOK {
+			return fmt.Errorf("status %d", status)
+		}
+		out, _ := json.MarshalIndent(data, "", "  ")
+		fmt.Println(string(out))
+		return nil
 	}
-	out, _ := json.MarshalIndent(data, "", "  ")
-	fmt.Println(string(out))
+	// 401：daemon 开着访问令牌，而本地 config.json 里的 token 已对不上
+	// （被轮换过、或两份配置指向了同一端口）。只报 status 会让人以为 daemon 坏了。
+	s := newStore()
+	cfg, _ := s.Load()
+	fmt.Printf("daemon 在运行，但拒绝了本地访问令牌（HTTP 401）。\n")
+	fmt.Printf("  数据目录: %s\n", s.HomeDir)
+	fmt.Printf("  本地 token: %s…\n", tokenPreview(cfg.Settings.Token))
+	fmt.Printf("  可能原因：这份 config.json 不是该 daemon 实际使用的数据目录，或 token 被别处轮换。\n")
+	fmt.Printf("  排查：beaver --home <目录> status ；或在数据目录一致的机器上执行 beaver token。\n")
 	return nil
+}
+
+// cmdToken 打印当前访问令牌；--reset 生成新令牌并关闭令牌门。
+// 这是被令牌门锁在外面时的出口：从磁盘改配置，不依赖 HTTP 鉴权。
+func cmdToken(args []string) error {
+	s := newStore()
+	config, err := s.Load()
+	if err != nil {
+		return err
+	}
+	if len(args) > 0 && args[0] == "--reset" {
+		buf := make([]byte, 24)
+		if _, err := rand.Read(buf); err != nil {
+			return fmt.Errorf("生成令牌失败: %w", err)
+		}
+		config.Settings.Token = hex.EncodeToString(buf)
+		config.Settings.AuthRequired = boolPtr(false)
+		// 令牌变了，已分发的网关条目里的旧凭证全部失效，标记待重新同步
+		if len(config.Bindings) > 0 || len(config.FullGatewayAgents) > 0 || len(config.Gateways) > 0 {
+			now := time.Now().UTC().Format(time.RFC3339)
+			config.Settings.TokenRotatedAt = &now
+		}
+		if err := s.Save(config); err != nil {
+			return err
+		}
+		fmt.Println("访问令牌门已关闭，并生成了新令牌。")
+		fmt.Println("daemon 会在下次启动时加载；要立即生效请执行：beaver stop && beaver start")
+		return nil
+	}
+	fmt.Println(config.Settings.Token)
+	return nil
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+// tokenPreview 只露前 6 位，够辨认是不是同一串，不够拿去用。
+func tokenPreview(tok string) string {
+	if len(tok) <= 6 {
+		return strings.Repeat("*", len(tok))
+	}
+	return tok[:6] + strings.Repeat("*", 8)
 }
 
 // runDaemon daemon 子命令：常驻进程主体（由 start 分离式拉起）。

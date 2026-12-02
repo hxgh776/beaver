@@ -402,6 +402,14 @@ func (d *Daemon) handle(w http.ResponseWriter, r *http.Request) {
 	// 2) 管理 API（D7：authRequired 开启时校验 Bearer token；/api/auth/info 永远公开）
 	if pathname == "/api" || strings.HasPrefix(pathname, "/api/") {
 		isPublic := pathname == "/api/auth/info"
+		// /api/auth/local-token：给被令牌门挡住的本机面板自愈用（浏览器打开的面板没有
+		// 原生壳的自动登录）。不校验 Bearer，但只答应「同源或非浏览器」发起的请求：
+		// 浏览器跨站请求带 Sec-Fetch-Site: cross-site / same-site，一律拒绝，堵住网页 CSRF 拿令牌。
+		// 能发同源请求的只有面板自己；能发无 Sec-Fetch 头请求的只有本机进程，它们本来就能读 config.json。
+		if pathname == "/api/auth/local-token" && r.Method == http.MethodGet && isLocalOnlyRequest(r) {
+			SendJSON(w, 200, map[string]any{"token": d.Config.Settings.Token})
+			return
+		}
 		if !isPublic && d.Config.Settings.AuthRequired != nil && *d.Config.Settings.AuthRequired &&
 			!CheckToken(r, d.Config.Settings.Token, query) {
 			SendError(w, 401, "未授权", "UNAUTHORIZED")

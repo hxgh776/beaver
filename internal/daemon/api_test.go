@@ -73,8 +73,21 @@ func (h *apiHarness) apiToken(method, pathname string, body any, token string) (
 
 func (h *apiHarness) raw(pathname string) (int, map[string]any) {
 	h.t.Helper()
+	return h.apiWithHeaders("GET", pathname, nil)
+}
+
+// apiWithHeaders 不带 Bearer、只带指定头的裸请求：用来验证不依赖令牌的路由边界。
+func (h *apiHarness) apiWithHeaders(method, pathname string, headers map[string]string) (int, map[string]any) {
+	h.t.Helper()
+	req, err := http.NewRequest(method, h.base+pathname, nil)
+	if err != nil {
+		h.t.Fatalf("构造请求失败: %v", err)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	client := &http.Client{Timeout: 30 * time.Second}
-	res, err := client.Get(h.base + pathname)
+	res, err := client.Do(req)
 	if err != nil {
 		h.t.Fatalf("请求失败: %v", err)
 	}

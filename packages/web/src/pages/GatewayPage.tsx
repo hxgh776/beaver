@@ -61,6 +61,8 @@ export function GatewayPage({ onNavigate }: { onNavigate?: (tab: TabKey) => void
   const rotate = useMutation({
     mutationFn: () => api.post<{ token: string; resyncRequired: boolean }>('/api/settings/token/rotate'),
     onSuccess: (res) => {
+      // 轮换后旧令牌立即失效：先把新令牌写进本地，否则下一个请求就是 401，面板会把自己踢回令牌门
+      setToken(res.token);
       void qc.invalidateQueries();
       toast.ok(res.resyncRequired ? 'token 已轮换——已分发的网关配置需要重新同步！' : 'token 已轮换');
     },

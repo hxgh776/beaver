@@ -431,15 +431,59 @@ function ThemeQuickMenu() {
 function TokenGate({ onOk }: { onOk: () => void }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const qc = useQueryClient();
+  // 两条进入路径共用的收尾：清掉 status 查询里残留的 401 错误态，再重取。
+  // AppShell 是按 status.error 是否 401 来决定显不显示令牌门的，不清的话门关不上。
+  const enter = (): void => {
+    qc.resetQueries({ queryKey: ['status'] });
+    qc.removeQueries({ queryKey: ['settings'] });
+    qc.invalidateQueries();
+    onOk();
+  };
   const tryAuth = async (): Promise<void> => {
-    setToken(value.trim());
+    const candidate = value.trim();
+    setToken(candidate);
     try {
       await api.get('/api/status');
-      onOk();
+      setError('');
+      enter();
     } catch (err) {
-      setError(`token 无效或 daemon 未运行（${String((err as Error).message)}）`);
+      // 不回滚 localStorage：下次打开面板可以自动带出上次输入，省得重敲。
+      // 两种失败分开说——「令牌不对」和「daemon 没起来」要做的事完全不同。
+      if (err instanceof ApiError && err.status === 401) {
+        setError('令牌不对。');
+      } else {
+        setError(`连不上 daemon：${String((err as Error).message)}`);
+      }
     }
   };
+  const copyCmd = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText('beaver token');
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      /* 非安全上下文没有 clipboard，用户照着手敲也一样 */
+    }
+  };
+  // 面板自己向本机 daemon 要令牌。daemon 只答应同源请求，所以这招只在面板页面里管用。
+  const useLocalToken = async (): Promise<void> => {
+    try {
+      const res = await fetch('/api/auth/local-token', { headers: { accept: 'application/json' } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { token?: string };
+      if (!data.token) throw new Error('daemon 没有返回令牌');
+      setToken(data.token);
+      setValue(data.token);
+      await api.get('/api/status');
+      setError('');
+      enter();
+    } catch (err) {
+      setError(`拿不到本机令牌（${String((err as Error).message)}）。在终端执行 beaver token 查看。`);
+    }
+  };
+  const unavailable = error !== '' && error.startsWith('连不上');
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-100">
       <div className="w-96 animate-scale-in rounded-2xl bg-white p-8 shadow-pop">
@@ -452,31 +496,59 @@ function TokenGate({ onOk }: { onOk: () => void }) {
             <p className="text-xs text-slate-400">本机守护进程访问</p>
           </div>
         </div>
-        <p className="mb-4 text-xs leading-relaxed text-slate-500">
-          输入访问令牌（见 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">~/.beaver/config.json</code>{' '}
-          的 settings.token，或 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">beaver status</code>）
-        </p>
-        <input
-          data-testid="token-input"
-          className="mb-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm transition placeholder:text-slate-400 hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10"
-          type="password"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void tryAuth();
-          }}
-          placeholder="daemon access token"
-        />
-        {error !== '' && (
-          <div className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm leading-relaxed text-rose-700">{error}</div>
+
+        {unavailable ? (
+          <div className="mb-4 rounded-lg bg-rose-50 px-3 py-2.5 text-sm leading-relaxed text-rose-700">{error}</div>
+        ) : (
+          <>
+            <p className="mb-4 text-xs leading-relaxed text-slate-500">
+              这台 daemon 开启了访问令牌。在终端执行下面的命令查看：
+            </p>
+            <div className="mb-3 flex items-center gap-2">
+              <code className="min-w-0 flex-1 rounded-lg bg-slate-100 px-3 py-2 font-mono text-xs text-slate-700">beaver token</code>
+              <button
+                type="button"
+                onClick={() => void copyCmd()}
+                className="h-8 shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900"
+              >
+                {copied ? '已复制' : '复制'}
+              </button>
+            </div>
+            <input
+              data-testid="token-input"
+              className="mb-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-800 shadow-sm transition placeholder:text-slate-400 hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10"
+              type="password"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void tryAuth();
+              }}
+              placeholder="粘贴访问令牌"
+              autoFocus
+            />
+            {error !== '' && <div className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm leading-relaxed text-rose-700">{error}</div>}
+            <button
+              data-testid="token-submit"
+              className="h-10 w-full rounded-lg bg-brand-500 text-sm font-medium text-white shadow-sm shadow-brand-500/25 transition-[color,background-color,transform] duration-150 hover:bg-brand-600 active:bg-brand-700 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
+              disabled={value.trim() === ''}
+              onClick={() => void tryAuth()}
+            >
+              进入
+            </button>
+            <button
+              type="button"
+              data-testid="token-use-local"
+              onClick={() => void useLocalToken()}
+              className="mt-2 h-10 w-full rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-600 shadow-sm transition-colors hover:border-slate-300 hover:text-slate-900"
+            >
+              使用本机令牌
+            </button>
+            <p className="mt-3 text-xs leading-relaxed text-slate-400">
+              从 Beaver 桌面窗口或托盘打开面板会自动登录。忘了令牌点上面，或在终端执行{' '}
+              <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">beaver token</code>。
+            </p>
+          </>
         )}
-        <button
-          data-testid="token-submit"
-          className="h-10 w-full rounded-lg bg-brand-500 text-sm font-medium text-white shadow-sm shadow-brand-500/25 transition-[color,background-color,transform] duration-150 hover:bg-brand-600 active:bg-brand-700 active:scale-[0.98]"
-          onClick={() => void tryAuth()}
-        >
-          进入
-        </button>
       </div>
     </div>
   );

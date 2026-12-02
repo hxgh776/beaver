@@ -107,7 +107,7 @@ func launchPanelProcess(homeOverride string, portOverride *int, agentHomeOverrid
 // 每个失败分支都写 <home>/logs/panel.log，并且导航目标在 daemon 不可达时
 // 换成错误页——静默白屏不再出现。
 func ShowPanel(homeDir, base string) error {
-	spec := defaultPanelSpec(base, homeDir)
+	spec := defaultPanelSpec(base, homeDir).withLocalAuth()
 	target := resolvePanelTarget(spec)
 	if !nativePanelAvailable() {
 		reason := "未检测到 WebView2 Runtime"
@@ -252,6 +252,10 @@ func runNativePanel(spec PanelSpec, target string) (err error) {
 		w.SetSize(spec.MinWidth, spec.MinHeight, webview2.HintMin)
 	}
 	w.SetTitle(spec.Title)
+	// 原生壳自动登录：页面脚本执行前把本地令牌写进 localStorage，首帧不会先闪一下令牌门。
+	if init := spec.authInitScript(); init != "" {
+		w.Init(init)
+	}
 	w.Navigate(target)
 	w.Run()
 	appendPanelLog(spec.HomeDir, "消息泵已退出（窗口关闭）")
