@@ -444,6 +444,8 @@ func TestUpdateFlow(t *testing.T) {
 	}
 	oldHash := row.ContentHash
 	oldInstalledAt := row.InstalledAt
+	// admit 的时间戳是毫秒精度：快机器上安装与更新可能落在同一毫秒，导致"时间前滚"断言偶发失败
+	time.Sleep(2 * time.Millisecond)
 	row.RepoOwner = strPtr("demo")
 	row.RepoName = strPtr("skill")
 	row.Branch = strPtr("main")
