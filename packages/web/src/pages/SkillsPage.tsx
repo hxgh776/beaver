@@ -308,6 +308,31 @@ export function SkillsPage() {
     update.mutate(s.id);
   };
 
+  // 一键更新报告里的全部候选：逐个顺序更新，单个失败不中断，最后汇总
+  const [bulkUpdating, setBulkUpdating] = useState(false);
+  const updateAllReported = async (): Promise<void> => {
+    if (!updateReport || updateReport.updates.length === 0) return;
+    setBulkUpdating(true);
+    let ok = 0;
+    const failed: string[] = [];
+    try {
+      for (const u of updateReport.updates) {
+        try {
+          await api.post(`/api/skills/${u.skillId}/update`);
+          ok++;
+        } catch {
+          failed.push(u.directory);
+        }
+      }
+      if (failed.length === 0) toast.ok(`一键更新完成：${ok} 个技能已更新`);
+      else toast.err(`一键更新完成：成功 ${ok} 个，失败 ${failed.length} 个（${failed.join('、')}）`);
+      invalidate();
+      setUpdateReport(null);
+    } finally {
+      setBulkUpdating(false);
+    }
+  };
+
   const checkUpdates = useMutation({
     mutationFn: () => api.get<SkillUpdateReport>('/api/skills/updates'),
     onSuccess: (res) => {
@@ -403,8 +428,13 @@ export function SkillsPage() {
       {/* 更新报告（检查更新后出现） */}
       {updateReport && (
         <Card className="p-4">
-          <div data-testid="skills-updates-report" className="mb-2 text-sm font-medium text-slate-700">
-            更新检查完成 · {updateReport.updates.length} 个可更新 · {updateReport.failures.length} 个来源失败
+          <div data-testid="skills-updates-report" className="mb-2 flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700">
+            <span>更新检查完成 · {updateReport.updates.length} 个可更新 · {updateReport.failures.length} 个来源失败</span>
+            {updateReport.updates.length > 0 && (
+              <Btn small kind="primary" testId="btn-skills-update-all" disabled={bulkUpdating} onClick={() => void updateAllReported()}>
+                {bulkUpdating ? '更新中…' : `一键更新（${updateReport.updates.length}）`}
+              </Btn>
+            )}
           </div>
           {updateReport.updates.length === 0 && updateReport.failures.length === 0 && (
             <div className="text-xs text-slate-400">全部 Skill 均为最新。</div>
