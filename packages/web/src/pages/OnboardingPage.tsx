@@ -268,8 +268,8 @@ function StepSync({ importedCount, onFinish }: { importedCount: number | null; o
 
   const sync = useMutation({
     mutationFn: (p: { dryRun: boolean }) => api.post<{ report: SyncReport }>('/api/sync', { dryRun: p.dryRun }),
-    onSuccess: (res, dryRun) => {
-      if (dryRun) {
+    onSuccess: (res, p) => {
+      if (p.dryRun) {
         // 预览（未落盘）：留在本步展示改动清单
         setReport(res.report);
         toast.ok('预览完成（未落盘）');

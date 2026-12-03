@@ -170,6 +170,14 @@ function AppShell() {
     settings.data.hasOnboarded !== true &&
     status.data.serverCount + status.data.bindingCount === 0;
 
+  // 向导一旦开始就钉住：第 2 步导入会让 serverCount > 0，status 轮询把 needsOnboarding 翻成 false，
+  // 不钉住的话第 3 步「分发」还没点就被拆掉、直接落到面板（M4 设计里这步就是用来绑定刚导入的 server 的）。
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  useEffect(() => {
+    if (needsOnboarding) setOnboardingOpen(true);
+  }, [needsOnboarding]);
+  const showOnboarding = onboardingOpen && settings.data?.hasOnboarded !== true;
+
   const switchTab = (key: TabKey): void => {
     setTab(key);
     const url = new URL(window.location.href);
@@ -196,7 +204,7 @@ function AppShell() {
     );
   }
 
-  if (needsOnboarding) {
+  if (showOnboarding) {
     return (
       <OnboardingPage
         onDone={() => {
