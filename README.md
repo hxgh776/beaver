@@ -154,12 +154,6 @@ go test ./...                     # 测试全部走沙箱目录，不碰真实�
 
 多任务并行开发时的 worktree 与端口隔离规则见 [`AGENTS.md`](AGENTS.md)。品牌资产在 `docs/brand/`。
 
-## 相关项目
-
-[magpie](https://github.com/yetone/magpie) 管模型从哪来：多供应商路由、订阅共享、用量计费。Beaver 管工具从哪来。两者改写的配置字段不同，可以同时使用。
-
-Skill 管理的写入设计参考了 [cc-switch](https://github.com/farion1231/cc-switch)。
-
 ## Roadmap
 
 - [x] Go 单文件桌面版
