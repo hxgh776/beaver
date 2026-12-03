@@ -23,6 +23,10 @@
 
 Beaver 把这些配置收进一份注册表，你只维护这一份，再勾选分发给哪些 Agent。
 
+<p align="center">
+  <img src="docs/screenshots/demo.gif" alt="Beaver 演示：向导导入 MCP Server、勾选分发、启动聚合网关、安装 Skill、切换主题" width="880" />
+</p>
+
 ## 安装
 
 从 [Releases](https://github.com/hxgh776/beaver/releases) 下载对应平台的单文件，解压后双击。
